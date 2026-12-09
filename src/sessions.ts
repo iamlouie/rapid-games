@@ -35,7 +35,7 @@ export async function startSessionGame(code: string) {
   return res.json()
 }
 
-export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null; answerRevealed?: string }> {
+export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null; answerRevealed?: string; currentRound?: number; sessionEnded?: boolean }> {
   const res = await fetch(`/api/sessions/${code}/state`)
   if (!res.ok) throw new Error('Failed to load game state')
   return res.json()
@@ -106,4 +106,25 @@ export async function resetRoundAnswers(code: string) {
   if (!res.ok) throw new Error('Failed to reset round')
   return res.json()
 }
+
+export async function advanceRound(code: string) {
+  const res = await fetch(`/api/sessions/${code}/next-round`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  if (!res.ok) throw new Error('Failed to advance round')
+  return res.json()
+}
+
+export async function endSession(code: string) {
+  const res = await fetch(`/api/sessions/${code}/end`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  if (!res.ok) throw new Error('Failed to end session')
+  return res.json()
+}
+
 

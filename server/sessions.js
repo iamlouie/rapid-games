@@ -18,7 +18,7 @@ export class SessionStore {
     })
     this.scores.set(sessionId, [])
     this.participants.set(sessionId, new Map())
-    this.gameStates.set(sessionId, { started: false, startedAt: null })
+    this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
     return { code, sessionId }
   }
 
@@ -154,6 +154,26 @@ export class SessionStore {
 
   resetRoundAnswers(sessionId) {
     this.roundAnswers.delete(sessionId)
+  }
+
+  advanceRound(sessionId) {
+    if (!this.gameStates.has(sessionId)) {
+      this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
+    }
+    const state = this.gameStates.get(sessionId)
+    state.currentRound += 1
+    state.answerRevealed = null
+    this.resetRoundAnswers(sessionId)
+    return state
+  }
+
+  endSession(sessionId) {
+    if (!this.gameStates.has(sessionId)) {
+      this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
+    }
+    const state = this.gameStates.get(sessionId)
+    state.sessionEnded = true
+    return state
   }
 
   getSession(sessionId) {

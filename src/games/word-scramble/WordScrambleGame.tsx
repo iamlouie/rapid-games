@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState } from '../../sessions'
+import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState, advanceRound, endSession } from '../../sessions'
 import {
   DIFFICULTY_CONFIG,
   createGame,
@@ -50,6 +50,7 @@ interface RoundProps {
   isGameMaster?: boolean
   onResolved: (o: Outcome) => void
   onNext: (o: Outcome) => Promise<void>
+  onSessionEnded?: (ended: boolean) => void
   sessionState?: {
     code: string
     sessionId: string
@@ -60,7 +61,7 @@ interface RoundProps {
   }
 }
 
-function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext, sessionState }: RoundProps) {
+function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext, sessionState, onSessionEnded }: RoundProps) {
   const [tiles, setTiles] = useState(() => [...round.letters].map((ch, id) => ({ id, ch })))
   const [answer, setAnswer] = useState('')
   const [hint, setHint] = useState(round.hint)
@@ -74,6 +75,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
   const [answerLocked, setAnswerLocked] = useState(false)
   const [answerRevealed, setAnswerRevealed] = useState(false)
   const [revealedWord, setRevealedWord] = useState('')
+  const [lastRoundNumber, setLastRoundNumber] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const timeUpRef = useRef<() => void>(() => {})
@@ -100,9 +102,10 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
   })
 
   // The server records its own start time for scoring; this countdown only drives the display and the time-up skip.
+  // Stop timer when all participants have answered
   const solved = outcome !== null
   useEffect(() => {
-    if (solved) return
+    if (solved || (answerCount.answered > 0 && answerCount.answered === answerCount.total)) return
     const deadline = Date.now() + timeLimit * 1000
     const id = setInterval(() => {
       const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
@@ -114,7 +117,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       }
     }, 250)
     return () => clearInterval(id)
-  }, [solved, timeLimit])
+  }, [solved, timeLimit, answerCount.answered, answerCount.total])
 
   // Sync revealed word to backend when answer is revealed
   useEffect(() => {
@@ -155,6 +158,35 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
     }, 1000)
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster])
+
+  // Poll for round advances (participants only)
+  useEffect(() => {
+    if (!sessionState || isGameMaster) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.sessionEnded) {
+          if (onSessionEnded) onSessionEnded(true)
+          return
+        }
+        if (state.currentRound !== undefined && state.currentRound > lastRoundNumber) {
+          setLastRoundNumber(state.currentRound)
+          // Reset round state for next round
+          setOutcome(null)
+          setAnswer('')
+          setWrong(0)
+          setRemaining(timeLimit)
+          setAnswerLocked(false)
+          setAnswerRevealed(false)
+          setRevealedWord('')
+          setError('')
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, isGameMaster, lastRoundNumber, timeLimit, onSessionEnded])
 
   useEffect(() => {
     if (solved) nextRef.current?.focus()
@@ -401,21 +433,57 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       )}
 
       {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !solved && (
-        <button 
-          ref={nextRef} 
-          type="button" 
-          className="primary" 
-          disabled={busy}
-          onClick={() => void goNext()}
-          style={{
-            padding: '12px 24px',
-            fontSize: '1rem',
-            fontWeight: 'bold',
-            background: '#4caf50',
-          }}
-        >
-          Next Round
-        </button>
+        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap', marginTop: '16px' }}>
+          <button 
+            ref={nextRef} 
+            type="button" 
+            className="primary" 
+            disabled={busy}
+            onClick={async () => {
+              if (sessionState) {
+                try {
+                  await advanceRound(sessionState.code)
+                } catch (e) {
+                  console.error('Failed to advance round:', e)
+                }
+              }
+              await goNext()
+            }}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#4caf50',
+            }}
+          >
+            Next Round
+          </button>
+          <button 
+            type="button" 
+            onClick={async () => {
+              if (sessionState) {
+                try {
+                  await endSession(sessionState.code)
+                  await goNext()
+                } catch (e) {
+                  console.error('Failed to end session:', e)
+                }
+              }
+            }}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#d32f2f',
+              color: 'white',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            End Session
+          </button>
+        </div>
       )}
 
       {solved && (
@@ -464,6 +532,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
   const [finished, setFinished] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
+  const [sessionEnded, setSessionEnded] = useState(false)
 
   // Auto-start when joining via session
   useEffect(() => {
@@ -566,7 +635,32 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
         </section>
       )}
 
-      {game && round && !finished && (
+      {sessionEnded && (
+        <section aria-labelledby="ended" className="card" style={{ textAlign: 'center', background: '#fff3cd' }}>
+          <h2 id="ended">Session Ended</h2>
+          <p style={{ fontSize: '1.1rem', color: '#856404' }}>
+            The Game Master has ended the session.
+          </p>
+          <button 
+            type="button" 
+            onClick={() => window.location.href = '/'}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#2196F3',
+              color: 'white',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            Back to Home
+          </button>
+        </section>
+      )}
+
+      {game && round && !finished && !sessionEnded && (
         <Round
           key={`${game.gameId}-${round.index}`}
           gameId={game.gameId}
@@ -578,6 +672,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
           onResolved={onResolved}
           onNext={onNext}
           sessionState={sessionState}
+          onSessionEnded={setSessionEnded}
         />
       )}
 
@@ -614,6 +709,31 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
             >
               {sessionState ? 'Back to Session' : 'Change difficulty'}
             </button>
+          </div>
+
+          <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #ddd' }}>
+            <h3 style={{ marginTop: 0 }}>Choose Another Difficulty</h3>
+            <div className="levels">
+              {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
+                <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
+                  <span className="level-icon">
+                    <Icon name={LEVEL_ICONS[d]} size={48} />
+                  </span>
+                  <span className="level-text">
+                    <strong>{DIFFICULTY_CONFIG[d].label}</strong>
+                    <span>{DIFFICULTY_CONFIG[d].description}</span>
+                  </span>
+                  <span className="level-mult">
+                    <span aria-hidden="true" className="level-stars">
+                      {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
+                        <Icon key={i} name="star" size={18} />
+                      ))}
+                    </span>
+                    <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         </section>
       )}

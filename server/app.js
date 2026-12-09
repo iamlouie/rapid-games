@@ -202,6 +202,30 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
+  app.post('/api/sessions/:code/next-round', express.json({ limit: '1kb' }), (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      const state = sessionStore.advanceRound(sessionId)
+      res.json({ currentRound: state.currentRound })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/end', express.json({ limit: '1kb' }), (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      const state = sessionStore.endSession(sessionId)
+      res.json({ sessionEnded: state.sessionEnded })
+    } catch (e) {
+      next(e)
+    }
+  })
+
   app.post('/api/scores', express.json({ limit: '1kb' }), (req, res, next) => {
     try {
       const { name, game, score, maxScore, correct, total } = req.body ?? {}

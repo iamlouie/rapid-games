@@ -13,7 +13,7 @@ import {
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore, revealSessionAnswer, getSessionGameState, getRoundLeaderboard, recordRoundAnswer, getAnswerCount } from '../../sessions'
+import { saveSessionScore, revealSessionAnswer, getSessionGameState, getRoundLeaderboard, recordRoundAnswer, getAnswerCount, advanceRound, endSession } from '../../sessions'
 
 type Outcome = { correct: boolean; points: number; title: string }
 
@@ -149,6 +149,7 @@ interface RoundProps {
   onFinish: (outcome: Outcome) => void
   isLast: boolean
   isGameMaster?: boolean
+  onSessionEnded?: (ended: boolean) => void
   sessionState?: {
     code: string
     sessionId: string
@@ -159,7 +160,7 @@ interface RoundProps {
   }
 }
 
-function Round({ gameId, index, round, total, score, streak, onFinish, isLast, isGameMaster, sessionState }: RoundProps) {
+function Round({ gameId, index, round, total, score, streak, onFinish, isLast, isGameMaster, sessionState, onSessionEnded }: RoundProps) {
   const [revealed, setRevealed] = useState(1)
   const [guess, setGuess] = useState('')
   const [wrong, setWrong] = useState<string[]>([])
@@ -172,17 +173,18 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const [revealedTitle, setRevealedTitle] = useState('')
   const [leaderboard, setLeaderboard] = useState<any[]>([])
   const [answerCount, setAnswerCount] = useState({ answered: 0, total: 0 })
+  const [lastRoundNumber, setLastRoundNumber] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
 
-  // Timer countdown
+  // Timer countdown - stop if all participants have answered
   useEffect(() => {
-    if (outcome || timeLeft <= 0) return
+    if (outcome || timeLeft <= 0 || (answerCount.answered > 0 && answerCount.answered === answerCount.total)) return
     const timer = setInterval(() => {
       setTimeLeft((t) => Math.max(0, t - 1))
     }, 1000)
     return () => clearInterval(timer)
-  }, [outcome, timeLeft])
+  }, [outcome, timeLeft, answerCount.answered, answerCount.total])
 
   // Auto-lock when time runs out
   useEffect(() => {
@@ -237,6 +239,35 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     }, 1000)
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster])
+
+  // Poll for round advances (participants only)
+  useEffect(() => {
+    if (!sessionState || isGameMaster) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.sessionEnded) {
+          if (onSessionEnded) onSessionEnded(true)
+          return
+        }
+        if (state.currentRound !== undefined && state.currentRound > lastRoundNumber) {
+          setLastRoundNumber(state.currentRound)
+          // Reset round state for next round
+          setOutcome(null)
+          setAnswerLocked(false)
+          setGuess('')
+          setWrong([])
+          setTimeLeft(60)
+          setAnswerRevealed(false)
+          setRevealedTitle('')
+          setError('')
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, isGameMaster, lastRoundNumber, onSessionEnded])
 
   // Record when participant submits answer
   const recordAnswer = async () => {
@@ -459,12 +490,21 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       )}
 
       {isGameMaster && answerRevealed && (
-        <div style={{ marginBottom: '20px', textAlign: 'center' }}>
+        <div style={{ marginBottom: '20px', textAlign: 'center', display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
           <button 
             ref={nextRef} 
             type="button" 
             className="primary" 
-            onClick={() => onFinish({ correct: false, points: 0, title: '' })}
+            onClick={async () => {
+              if (sessionState) {
+                try {
+                  await advanceRound(sessionState.code)
+                } catch (e) {
+                  console.error('Failed to advance round:', e)
+                }
+              }
+              onFinish({ correct: false, points: 0, title: '' })
+            }}
             style={{
               padding: '12px 24px',
               fontSize: '1rem',
@@ -473,6 +513,31 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             }}
           >
             {isLast ? 'See results' : 'Next Round'}
+          </button>
+          <button 
+            type="button" 
+            onClick={async () => {
+              if (sessionState) {
+                try {
+                  await endSession(sessionState.code)
+                  onFinish({ correct: false, points: 0, title: '' })
+                } catch (e) {
+                  console.error('Failed to end session:', e)
+                }
+              }
+            }}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#d32f2f',
+              color: 'white',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            End Session
           </button>
         </div>
       )}
@@ -561,6 +626,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
   const [correctCount, setCorrectCount] = useState(0)
   const [finished, setFinished] = useState(false)
   const [streak, setStreak] = useState(0)
+  const [sessionEnded, setSessionEnded] = useState(false)
 
   // Auto-start when joining via session
   useEffect(() => {
@@ -666,7 +732,32 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
         </section>
       )}
 
-      {game && difficulty && !finished && game.rounds[index] && (
+      {sessionEnded && (
+        <section aria-labelledby="ended" className="card" style={{ textAlign: 'center', background: '#fff3cd' }}>
+          <h2 id="ended">Session Ended</h2>
+          <p style={{ fontSize: '1.1rem', color: '#856404' }}>
+            The Game Master has ended the session.
+          </p>
+          <button 
+            type="button" 
+            onClick={() => window.location.href = '/'}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#2196F3',
+              color: 'white',
+              border: 'none',
+              borderRadius: '6px',
+              cursor: 'pointer',
+            }}
+          >
+            Back to Home
+          </button>
+        </section>
+      )}
+
+      {game && difficulty && !finished && !sessionEnded && game.rounds[index] && (
         <Round
           key={`${game.gameId}-${index}`}
           gameId={game.gameId}
@@ -679,6 +770,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
           isGameMaster={sessionState?.name === 'Game Master'}
           sessionState={sessionState}
           onFinish={finishRound}
+          onSessionEnded={setSessionEnded}
         />
       )}
 
@@ -715,6 +807,31 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
             >
               {sessionState ? 'Back to Session' : 'Change difficulty'}
             </button>
+          </div>
+
+          <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #ddd' }}>
+            <h3 style={{ marginTop: 0 }}>Choose Another Difficulty</h3>
+            <div className="levels">
+              {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
+                <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
+                  <span className="level-icon">
+                    <Icon name={LEVEL_ICONS[d]} size={48} />
+                  </span>
+                  <span className="level-text">
+                    <strong>{DIFFICULTY_CONFIG[d].label}</strong>
+                    <span>{DIFFICULTY_CONFIG[d].description}</span>
+                  </span>
+                  <span className="level-mult">
+                    <span aria-hidden="true" className="level-stars">
+                      {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
+                        <Icon key={i} name="star" size={18} />
+                      ))}
+                    </span>
+                    <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
+                  </span>
+                </button>
+              ))}
+            </div>
           </div>
         </section>
       )}
