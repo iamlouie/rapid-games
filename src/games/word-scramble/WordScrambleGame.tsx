@@ -541,6 +541,24 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
     }
   }, [sessionState, game])
 
+  // Sync round to server state (participants only)
+  useEffect(() => {
+    if (!sessionState || sessionState.name === 'Game Master' || !game || !round) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.currentRound !== undefined && state.currentRound !== round.index) {
+          // Participant round is out of sync, need to fetch the correct round
+          const r = await apiNext(game.gameId)
+          setRound(r.round)
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, game, round])
+
   const start = async (d: Difficulty) => {
     setLoading(true)
     setLoadError('')

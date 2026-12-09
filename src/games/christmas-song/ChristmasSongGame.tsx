@@ -428,7 +428,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             )}
           </div>
 
-          {answerRevealed && (
+          {answerRevealed && revealedTitle && (
             <div style={{
               padding: '12px 16px',
               background: '#e8f5e9',
@@ -440,11 +440,11 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
               fontWeight: 'bold',
               color: '#2e7d32',
             }}>
-              {revealedTitle ? `🎵 The answer is: ${revealedTitle}` : 'Answer revealed by Game Master'}
+              🎵 The answer is: {revealedTitle}
             </div>
           )}
 
-          {round.choices ? (
+          {!answerRevealed && (round.choices ? (
             <div className="choices" role="group" aria-label="Answer choices">
               {round.choices.filter(c => !wrong.includes(c)).map((c) => (
                 <button
@@ -474,9 +474,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                 {answerLocked ? '✓ Answer Locked' : 'Guess'}
               </button>
             </form>
-          )}
+          ))}
           <div className="actions">
-            {isGameMaster && (
+            {isGameMaster && !answerRevealed && (
               <button 
                 type="button" 
                 onClick={revealNext} 
@@ -634,6 +634,22 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
       void start(sessionState.difficulty as Difficulty)
     }
   }, [sessionState])
+
+  // Sync round index to server state (participants only)
+  useEffect(() => {
+    if (!sessionState || sessionState.name === 'Game Master' || !game) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.currentRound !== undefined && state.currentRound < game.rounds.length) {
+          setIndex(state.currentRound)
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, game])
 
   const start = async (d: Difficulty) => {
     setLoading(true)
