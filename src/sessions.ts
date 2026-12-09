@@ -1,0 +1,46 @@
+export async function createSession(gameId: string, difficulty: string) {
+  const res = await fetch('/api/sessions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ gameId, difficulty }),
+  })
+  if (!res.ok) throw new Error('Failed to create session')
+  return res.json()
+}
+
+export async function joinSession(code: string, name: string) {
+  const res = await fetch(`/api/sessions/${code}/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  })
+  if (!res.ok) {
+    const err = await res.json()
+    throw new Error(err.error || 'Failed to join session')
+  }
+  return res.json()
+}
+
+export async function saveSessionScore(
+  code: string,
+  playerId: string,
+  name: string,
+  game: 'christmas-song' | 'word-scramble',
+  score: number,
+  maxScore: number,
+  correct: number,
+  total: number,
+) {
+  const res = await fetch(`/api/sessions/${code}/scores`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerId, name, game, score, maxScore, correct, total }),
+  })
+  if (!res.ok) throw new Error('Failed to save score')
+}
+
+export async function getSessionLeaderboard(code: string): Promise<Array<{ name: string; score: number; plays: number }>> {
+  const res = await fetch(`/api/sessions/${code}/leaderboard`)
+  if (!res.ok) throw new Error('Failed to load leaderboard')
+  return res.json()
+}

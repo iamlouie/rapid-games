@@ -1,0 +1,27 @@
+:root {
+  font: 18px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  color: #f5f5f5;
+  background: #0b1d3a;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(ellipse at 50% 0%, #2a4f9e 0%, transparent 60%),
+    linear-gradient(#0b1d3a, #07121f 80%);
+  background-attachment: fixed;
+  overflow-x: hidden;
+}
+
+#root {
+  width: min(680px, 100%);
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  position: relative;
+}

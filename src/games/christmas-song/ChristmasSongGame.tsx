@@ -1,0 +1,472 @@
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import {
+  DIFFICULTY_CONFIG,
+  MAX_CLUES,
+  SNIPPET_SECONDS,
+  createGame,
+  giveUp as apiGiveUp,
+  submitGuess,
+  type Difficulty,
+  type Game,
+  type RoundData,
+} from './api'
+import { Link } from 'react-router-dom'
+import { Icon, type IconName } from '../../Icon'
+import { saveScore } from '../../leaderboard'
+import { saveSessionScore } from '../../sessions'
+
+type Outcome = { correct: boolean; points: number; title: string }
+
+interface ChristmasSongGameProps {
+  participant?: string
+  sessionState?: {
+    code: string
+    sessionId: string
+    playerId: string
+    name: string
+  }
+}
+
+const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium: 'bell', hard: 'crown' }
+
+const SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
+  left: (i * 37) % 100,
+  size: 10 + ((i * 5) % 14),
+  duration: 9 + ((i * 3) % 8),
+  delay: -((i * 7) % 12),
+}))
+
+const CONFETTI_ICONS: IconName[] = ['partyPopper', 'star', 'snowflake', 'christmasTree', 'sparkles']
+
+const CONFETTI = Array.from({ length: 20 }, (_, i) => {
+  const angle = (i / 20) * Math.PI * 2
+  const dist = 70 + (i % 4) * 25
+  return {
+    x: Math.round(Math.cos(angle) * dist),
+    y: Math.round(Math.sin(angle) * dist),
+    icon: CONFETTI_ICONS[i % CONFETTI_ICONS.length],
+  }
+})
+
+/** Decorative falling snow; hidden from assistive tech and disabled under reduced motion. */
+function Snow() {
+  return (
+    <div className="snow" aria-hidden="true">
+      {SNOWFLAKES.map((f, i) => (
+        <span
+          key={i}
+          style={{
+            left: `${f.left}%`,
+            animationDuration: `${f.duration}s`,
+            animationDelay: `${f.delay}s`,
+          }}
+        >
+          <Icon name="snowflake" size={f.size} />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** Decorative burst shown on a correct answer. */
+function Confetti() {
+  return (
+    <div className="confetti" aria-hidden="true">
+      {CONFETTI.map((c, i) => (
+        <span key={i} style={{ '--x': `${c.x}px`, '--y': `${c.y}px` } as CSSProperties}>
+          <Icon name={c.icon} size={26} />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+interface PlayerProps {
+  src: string
+  limit: number
+}
+
+/** Plays a preview but stops it at `limit` seconds. Native controls are avoided so the limit can't be scrubbed past. */
+function SnippetPlayer({ src, limit }: PlayerProps) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [error, setError] = useState(false)
+
+  const toggle = () => {
+    const a = audioRef.current
+    if (!a) return
+    if (playing) {
+      a.pause()
+      return
+    }
+    a.currentTime = 0
+    a.play().catch(() => setError(true))
+  }
+
+  return (
+    <div className="player">
+      <audio
+        ref={audioRef}
+        src={src}
+        preload="none"
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onError={() => setError(true)}
+        onTimeUpdate={(e) => {
+          if (e.currentTarget.currentTime >= limit) e.currentTarget.pause()
+        }}
+      />
+      <button type="button" className="primary play" onClick={toggle} aria-pressed={playing}>
+        <Icon name={playing ? 'pauseButton' : 'playButton'} size={26} />
+        {playing ? 'Pause' : `Play ${limit}s clip`}
+      </button>
+      <span className={`bars ${playing ? 'on' : ''}`} aria-hidden="true">
+        <i />
+        <i />
+        <i />
+        <i />
+        <i />
+      </span>
+      {error && (
+        <p role="alert" className="feedback bad">
+          Couldn't play the audio. Check your connection and try again.
+        </p>
+      )}
+    </div>
+  )
+}
+
+interface RoundProps {
+  gameId: string
+  index: number
+  round: RoundData
+  total: number
+  score: number
+  streak: number
+  onFinish: (outcome: Outcome) => void
+  isLast: boolean
+}
+
+function Round({ gameId, index, round, total, score, streak, onFinish, isLast }: RoundProps) {
+  const [revealed, setRevealed] = useState(1)
+  const [guess, setGuess] = useState('')
+  const [wrong, setWrong] = useState<string[]>([])
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const nextRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (outcome) nextRef.current?.focus()
+    else inputRef.current?.focus()
+  }, [outcome])
+
+  const revealNext = () => setRevealed((r) => Math.min(MAX_CLUES, r + 1))
+
+  const submit = async (answer: string) => {
+    if (outcome || busy || !answer.trim()) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await submitGuess(gameId, index, answer, revealed)
+      if (result.correct) {
+        setOutcome({ correct: true, points: result.points, title: result.title })
+      } else {
+        setWrong((w) => [...w, answer])
+        setGuess('')
+        revealNext()
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onSubmit = (e: FormEvent) => {
+    e.preventDefault()
+    void submit(guess)
+  }
+
+  const giveUp = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const { title } = await apiGiveUp(gameId, index)
+      setOutcome({ correct: false, points: 0, title })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const limit = outcome ? SNIPPET_SECONDS[MAX_CLUES - 1] : SNIPPET_SECONDS[revealed - 1]
+  const message = outcome
+    ? outcome.correct
+      ? `Correct! It's "${outcome.title}". +${outcome.points} points`
+      : `Not this time. It was "${outcome.title}".`
+    : error ||
+      (wrong.length > 0 ? `"${wrong[wrong.length - 1]}" isn't right. Try again.` : '')
+
+  return (
+    <section aria-labelledby="round-title" className="card">
+      <div className="hud">
+        <span className="pill">
+          Round {index + 1}/{total}
+        </span>
+        <span className="pill streak" title="Correct answers in a row">
+          <Icon name="fire" size={20} /> {streak}
+        </span>
+        <span className="pill score">
+          <Icon name="glowingStar" size={20} /> {score}
+        </span>
+      </div>
+      <div
+        className="progress"
+        role="progressbar"
+        aria-label="Game progress"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={index}
+      >
+        <div style={{ width: `${(index / total) * 100}%` }} />
+      </div>
+      <h2 id="round-title">
+        <Icon name="musicalNotes" size={28} /> Name that Christmas tune
+      </h2>
+
+      <SnippetPlayer key={limit} src={round.audioUrl} limit={limit} />
+      <p className="clue-info">
+        Clue {revealed} of {MAX_CLUES}: you can hear the first {SNIPPET_SECONDS[revealed - 1]} seconds.
+        {revealed >= MAX_CLUES && !outcome && round.hint && (
+          <>
+            {' '}
+            Title pattern: <span className="mask">{round.hint}</span>
+          </>
+        )}
+      </p>
+
+      {outcome?.correct && <Confetti />}
+
+      <p
+        role="status"
+        aria-live="polite"
+        className={`feedback ${outcome ? (outcome.correct ? 'good' : 'bad') : wrong.length || error ? 'bad' : ''}`}
+      >
+        <span key={wrong.length} className={wrong.length && !outcome ? 'shake' : ''}>
+          {message}
+        </span>
+      </p>
+
+      {!outcome && (
+        <>
+          {round.choices ? (
+            <div className="choices" role="group" aria-label="Answer choices">
+              {round.choices.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className="choice"
+                  disabled={busy || wrong.includes(c)}
+                  onClick={() => void submit(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <form onSubmit={onSubmit} className="guess-form">
+              <label htmlFor="guess">Your guess</label>
+              <input
+                id="guess"
+                ref={inputRef}
+                value={guess}
+                onChange={(e) => setGuess(e.target.value)}
+                autoComplete="off"
+                maxLength={80}
+              />
+              <button type="submit" className="primary" disabled={busy}>
+                Guess
+              </button>
+            </form>
+          )}
+          <div className="actions">
+            <button type="button" onClick={revealNext} disabled={revealed >= MAX_CLUES}>
+              Unlock longer clip
+            </button>
+            <button type="button" onClick={() => void giveUp()} disabled={busy}>
+              Give up
+            </button>
+          </div>
+        </>
+      )}
+
+      {outcome && (
+        <button ref={nextRef} type="button" className="primary" onClick={() => onFinish(outcome)}>
+          {isLast ? 'See results' : 'Next song'}
+        </button>
+      )}
+    </section>
+  )
+}
+
+function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps) {
+  const [difficulty, setDifficulty] = useState<Difficulty | null>(null)
+  const [game, setGame] = useState<Game | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [index, setIndex] = useState(0)
+  const [score, setScore] = useState(0)
+  const [correctCount, setCorrectCount] = useState(0)
+  const [finished, setFinished] = useState(false)
+  const [streak, setStreak] = useState(0)
+
+  const start = async (d: Difficulty) => {
+    setLoading(true)
+    setLoadError('')
+    try {
+      const g = await createGame(d)
+      setDifficulty(d)
+      setGame(g)
+      setIndex(0)
+      setScore(0)
+      setCorrectCount(0)
+      setStreak(0)
+      setFinished(false)
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not start the game')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const backToMenu = () => {
+    setDifficulty(null)
+    setGame(null)
+  }
+
+  const finishRound = (o: Outcome) => {
+    setScore((s) => s + o.points)
+    if (o.correct) setCorrectCount((c) => c + 1)
+    setStreak((s) => (o.correct ? s + 1 : 0))
+    if (game && index + 1 >= game.rounds.length) setFinished(true)
+    else setIndex((i) => i + 1)
+  }
+
+  const total = game?.rounds.length ?? 0
+  const maxScore = difficulty ? MAX_CLUES * DIFFICULTY_CONFIG[difficulty].multiplier * total : 0
+  const ratio = total ? correctCount / total : 0
+  const rank: { icon: IconName; label: string } =
+    ratio === 1
+      ? { icon: 'trophy', label: 'Christmas Legend!' }
+      : ratio >= 0.66
+        ? { icon: 'santaClaus', label: "Santa's Helper" }
+        : ratio >= 0.33
+          ? { icon: 'deer', label: 'Rising Reindeer' }
+          : { icon: 'snowman', label: 'Keep Practicing' }
+
+  return (
+    <div className="game">
+      <Snow />
+      <header>
+        <Link to="/" className="back-link">
+          ← All games
+        </Link>
+        <h1>
+          <Icon name="christmasTree" size={44} /> Jingle Guess <Icon name="christmasTree" size={44} />
+        </h1>
+        <p className="tagline">Listen and name the Christmas song</p>
+      </header>
+
+      {!game && (
+        <section aria-labelledby="pick" className="card">
+          <h2 id="pick">Choose a difficulty</h2>
+          <div className="levels">
+            {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
+              <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
+                <span className="level-icon">
+                  <Icon name={LEVEL_ICONS[d]} size={48} />
+                </span>
+                <span className="level-text">
+                  <strong>{DIFFICULTY_CONFIG[d].label}</strong>
+                  <span>{DIFFICULTY_CONFIG[d].description}</span>
+                </span>
+                <span className="level-mult">
+                  <span aria-hidden="true" className="level-stars">
+                    {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
+                      <Icon key={i} name="star" size={18} />
+                    ))}
+                  </span>
+                  <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <p role="status" aria-live="polite" className={`feedback ${loadError ? 'bad' : ''}`}>
+            {loading ? 'Loading songs…' : loadError}
+          </p>
+          <p className="hint">
+            Each song starts with a 5 second clip. Unlock 15 and 30 second clips for fewer points. Wrong guesses unlock
+            the next clip automatically. Turn your sound on!
+          </p>
+        </section>
+      )}
+
+      {game && difficulty && !finished && game.rounds[index] && (
+        <Round
+          key={`${game.gameId}-${index}`}
+          gameId={game.gameId}
+          index={index}
+          round={game.rounds[index]}
+          total={total}
+          score={score}
+          streak={streak}
+          isLast={index + 1 >= total}
+          onFinish={finishRound}
+        />
+      )}
+
+      {game && difficulty && finished && (
+        <section aria-labelledby="done" className="card">
+          <h2 id="done">Game over!</h2>
+          <p className="rank">
+            <Icon name={rank.icon} size={36} /> {rank.label}
+          </p>
+          <p className="big">
+            {score} / {maxScore} points
+          </p>
+          <p>
+            You guessed {correctCount} of {total} songs on {DIFFICULTY_CONFIG[difficulty].label}.
+          </p>
+          <div className="actions">
+            <button type="button" className="primary" disabled={loading} onClick={() => void start(difficulty)}>
+              Play again
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  if (sessionState) {
+                    await saveSessionScore(sessionState.code, sessionState.playerId, sessionState.name, 'christmas-song', score, maxScore, correctCount, total)
+                  } else if (participant) {
+                    await saveScore(participant, 'christmas-song', score, maxScore, correctCount, total)
+                  }
+                } catch {
+                  // Error saving score, but game is finished—don't block
+                }
+                backToMenu()
+              }}
+            >
+              {sessionState ? 'Back to Session' : 'Change difficulty'}
+            </button>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+export default ChristmasSongGame
