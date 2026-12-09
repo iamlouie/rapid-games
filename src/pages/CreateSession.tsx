@@ -8,7 +8,17 @@ function CreateSession() {
   const [step, setStep] = useState<'game' | 'created'>('game')
   const [selectedGame, setSelectedGame] = useState<string | null>(null)
   const [code, setCode] = useState<string | null>(null)
+  const [copied, setCopied] = useState('')
   const navigate = useNavigate()
+
+  const copyCode = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied('Code copied!')
+    } catch {
+      setCopied('Could not copy. Select the code and copy it manually.')
+    }
+  }
 
   const handleGameSelect = async (gameId: string) => {
     setSelectedGame(gameId)
@@ -16,8 +26,8 @@ function CreateSession() {
       const { code: sessionCode } = await createSession(gameId, 'easy')
       setCode(sessionCode)
       setStep('created')
-    } catch (e) {
-      // Error creating session
+    } catch {
+      setCopied('Could not create the session. Please try again.')
     }
   }
 
@@ -28,6 +38,9 @@ function CreateSession() {
           <Icon name="partyPopper" size={32} /> Create Game Session
         </h2>
         <p>Pick a game to start a new session</p>
+        <p role="alert" className="feedback bad">
+          {copied}
+        </p>
         <div style={{ display: 'grid', gap: '12px' }}>
           {GAMES.map((game) => (
             <button
@@ -77,40 +90,30 @@ function CreateSession() {
         <div style={{ textAlign: 'center', marginBottom: '16px' }}>
           <Icon name="glowingStar" size={56} />
         </div>
-        <h2 id="created-title">Session Created!</h2>
+        <h2 id="created-title" style={{ justifyContent: 'center' }}>
+          Session Created!
+        </h2>
         <p style={{ textAlign: 'center', marginBottom: '8px' }}>
           <strong>{game?.title}</strong>
         </p>
         <p style={{ textAlign: 'center', marginBottom: '20px' }}>
           Share this code with participants so they can join your game.
         </p>
-        <div
-          style={{
-            background: '#eef4ff',
-            border: '2px solid #9db8f0',
-            borderRadius: '12px',
-            padding: '24px',
-            textAlign: 'center',
-            marginBottom: '20px',
-          }}
-        >
-          <p style={{ margin: '0 0 8px 0', fontSize: '0.9rem', color: '#666' }}>Session Code</p>
-          <p style={{ margin: 0, fontSize: '32px', fontWeight: '700', fontFamily: 'monospace', letterSpacing: '2px' }}>
-            {code}
-          </p>
+        <div className="code-box">
+          <p className="code-label">Session Code</p>
+          <p className="code-value">{code}</p>
         </div>
-        <button
-          type="button"
-          className="primary"
-          onClick={() => {
-            navigator.clipboard.writeText(code)
-          }}
-        >
-          Copy Code
-        </button>
-        <button type="button" onClick={handleStartPlaying} style={{ marginTop: '8px' }}>
-          Start Playing
-        </button>
+        <div className="button-row">
+          <button type="button" className="primary" onClick={() => void copyCode(code)}>
+            Copy Code
+          </button>
+          <button type="button" onClick={handleStartPlaying}>
+            Start Playing
+          </button>
+        </div>
+        <p role="status" aria-live="polite" style={{ textAlign: 'center', minHeight: '1.5em', margin: '12px 0 0', color: '#14602a', fontWeight: 700 }}>
+          {copied}
+        </p>
       </section>
     )
   }

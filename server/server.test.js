@@ -93,7 +93,7 @@ describe('API', () => {
 describe('multiplayer sessions', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  async function setup(names = ['Ann', 'Bob']) {
+  async function setup(names = ['Ann', 'Bob'], difficulty = 'medium') {
     const app = createApp({ resolvePreview: fakeResolver })
     const { body: created } = await request(app).post('/api/sessions').send({ gameId: 'christmas-song', difficulty: 'easy' })
     const { code, hostToken } = created
@@ -105,9 +105,9 @@ describe('multiplayer sessions', () => {
     }
     // A fixed shuffle makes the first round's song predictable for the test.
     vi.spyOn(Math, 'random').mockReturnValue(0)
-    const songs = shuffle(CATALOG.medium)
+    const songs = shuffle(CATALOG[difficulty])
     const expected = songs[0]
-    await host(request(app).post(`/api/sessions/${code}/start`)).send({ difficulty: 'medium' })
+    await host(request(app).post(`/api/sessions/${code}/start`)).send({ difficulty })
     vi.restoreAllMocks()
     const guess = (p, text) => request(app).post(`/api/sessions/${code}/guess`).send({ playerId: p.playerId, guess: text })
     return { app, code, host, players, expected, songs, guess }
@@ -132,8 +132,12 @@ describe('multiplayer sessions', () => {
     expect(early.body.standings).toBeUndefined()
 
     // A wrong answer with a zero score deducts nothing.
-    const wrong = await guess(players[1], 'definitely not it')
-    expect(wrong.body).toEqual({ correct: false, penalty: 0 })
+    // Free text allows three tries; with a zero score nothing is deducted.
+    const tries = []
+    for (let i = 0; i < 3; i++) tries.push((await guess(players[1], 'definitely not it')).body)
+    expect(tries.map((t) => t.attemptsLeft)).toEqual([2, 1, 0])
+    expect(tries.every((t) => t.correct === false && t.penalty === 0)).toBe(true)
+    expect((await guess(players[1], expected.title)).status).toBe(409)
 
     // Everyone answered, so the round ends and standings become visible.
     const state = await request(app).get(`/api/sessions/${code}/state`).query({ playerId: players[0].playerId })
@@ -199,6 +203,41 @@ describe('multiplayer sessions', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('gives free-text rounds three guesses that each cost points, and multiple choice only one', async () => {
+    const { app, code, host, players, songs, guess } = await setup(['Ann'], 'medium')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const [ann] = players
+      const post = (action) => host(request(app).post(`/api/sessions/${code}/${action}`))
+      const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`).query({ playerId: ann.playerId })).body
+
+      await post('round-start')
+      expect((await guess(ann, songs[0].title)).body.points).toBe(100)
+
+      await post('next-round')
+      await post('round-start')
+      expect((await guess(ann, 'nope')).body).toEqual({ correct: false, penalty: 20, attemptsLeft: 2 })
+      expect((await guess(ann, 'nope')).body).toEqual({ correct: false, penalty: 20, attemptsLeft: 1 })
+      expect((await stateOf()).me).toMatchObject({ answered: false, attempts: 2, total: 60 })
+      // Correct on the last try: 100 earned minus the 40 already lost this round.
+      expect((await guess(ann, songs[1].title)).body).toMatchObject({ correct: true, points: 60 })
+      expect((await stateOf()).me).toMatchObject({ answered: true, total: 160 })
+
+      await post('next-round')
+      await post('round-start')
+      for (let i = 0; i < 3; i++) await guess(ann, 'nope')
+      expect((await guess(ann, songs[2].title)).status).toBe(409)
+      expect((await stateOf()).me.total).toBe(100)
+    } finally {
+      vi.useRealTimers()
+    }
+
+    const easy = await setup(['Bob'], 'easy')
+    await easy.host(request(easy.app).post(`/api/sessions/${easy.code}/round-start`))
+    expect((await easy.guess(easy.players[0], 'nope')).body.attemptsLeft).toBe(0)
+    expect((await easy.guess(easy.players[0], easy.expected.title)).status).toBe(409)
   })
 
   it('restricts host actions and rejects forged or outside players', async () => {

@@ -111,31 +111,23 @@ function SessionView() {
           </h1>
           <p className="session-code">Code: {code}</p>
           {isGameMaster && !changingDifficulty && (
-            <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#333', marginTop: '8px' }}>
+            <p className="session-meta">
               Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
               <button
                 type="button"
                 onClick={() => setChangingDifficulty(true)}
-                style={{
-                  marginLeft: '12px',
-                  padding: '4px 8px',
-                  fontSize: '0.85rem',
-                  background: '#e8f0ff',
-                  border: '1px solid #9db8f0',
-                  borderRadius: '4px',
-                  cursor: 'pointer',
-                }}
+                style={{ marginLeft: '12px', padding: '4px 10px', fontSize: '0.9rem', borderWidth: '2px', boxShadow: 'none' }}
               >
                 Change
               </button>
             </p>
           )}
           {!isGameMaster && (
-            <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#333', marginTop: '8px' }}>
+            <p className="session-meta">
               Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
             </p>
           )}
-          <p style={{ fontSize: '0.9rem', color: '#666', marginTop: '4px' }}>
+          <p className="session-meta">
             {isGameMaster ? (
               <span>
                 <Icon name="crown" size={16} /> You are the Game Master
@@ -145,20 +137,12 @@ function SessionView() {
             )}
           </p>
         </div>
-        {!changingDifficulty && (
-          <button
-            type="button"
-            onClick={() => setChangingDifficulty(true)}
-            disabled={!isGameMaster}
-            title={isGameMaster ? 'Start the game' : 'Only Game Master can start'}
-            style={{
-              opacity: isGameMaster ? 1 : 0.5,
-              cursor: isGameMaster ? 'pointer' : 'not-allowed',
-            }}
-          >
-            {isGameMaster ? 'Start Game' : 'Waiting…'}
+        {!changingDifficulty && isGameMaster && (
+          <button type="button" onClick={() => setChangingDifficulty(true)} title="Start the game">
+            Start Game
           </button>
         )}
+        {!isGameMaster && <span className="waiting-badge">Waiting…</span>}
       </header>
 
       {isGameMaster && changingDifficulty && (

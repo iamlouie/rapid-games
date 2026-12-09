@@ -58,6 +58,68 @@
   letter-spacing: 1px;
 }
 
+.session-meta {
+  margin: 8px 0 0;
+  color: #fff;
+  font-size: 1rem;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.waiting-badge {
+  background: rgba(11, 29, 58, 0.55);
+  color: #fff;
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 999px;
+  padding: 6px 16px;
+  font-weight: 700;
+}
+
+/* The session code and share instructions on the "Session Created" card. */
+.code-box {
+  background: #eef4ff;
+  border: 2px solid #9db8f0;
+  border-radius: 12px;
+  padding: clamp(14px, 4vw, 24px);
+  text-align: center;
+  margin-bottom: 20px;
+}
+
+.code-box .code-label {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+  color: #3a4256;
+}
+
+.code-box .code-value {
+  margin: 0;
+  font-size: clamp(1.5rem, 7vw, 2.2rem);
+  font-weight: 700;
+  font-family: monospace;
+  letter-spacing: 2px;
+  color: #0b1d3a;
+}
+
+/* Equal-width, evenly spaced buttons that stack on narrow screens. */
+.button-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.button-row button {
+  width: 100%;
+}
+
+@media (max-width: 420px) {
+  .button-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .session-header button {
   white-space: nowrap;
 }

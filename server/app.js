@@ -208,8 +208,12 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const check = store.check(session.gameInstanceId, state.currentRound, guess, state.clues)
       // Session points depend on answer speed, not on the clue-based score from solo play.
       const points = sessionStore.scoreAnswer(sessionId, playerId, check.correct)
-      sessionStore.recordGuess(sessionId, playerId, player.name, check.correct, points)
-      res.json(check.correct ? { correct: true, title: check.title, points } : { correct: false, penalty: -points })
+      const { roundPoints, attemptsLeft } = sessionStore.recordGuess(sessionId, playerId, player.name, check.correct, points)
+      res.json(
+        check.correct
+          ? { correct: true, title: check.title, points: roundPoints }
+          : { correct: false, penalty: -points, attemptsLeft },
+      )
     } catch (e) {
       next(e)
     }

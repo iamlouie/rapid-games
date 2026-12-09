@@ -7,6 +7,7 @@ const MAX_CLUES = 3
 export const MAX_POINTS = 100
 export const MIN_POINTS = 10
 export const WRONG_PENALTY = 20
+export const FREE_TEXT_ATTEMPTS = 3
 // Each unlocked clip length leaves a smaller share of the points.
 export const CLUE_MULTIPLIERS = [1, 0.75, 0.5]
 
@@ -140,13 +141,20 @@ export class SessionStore {
     return total > 0 && answered >= total
   }
 
+  /** Free-text rounds allow several tries; multiple-choice rounds (which carry a choices list) allow one. */
+  maxAttempts(sessionId) {
+    const session = this.sessions.get(sessionId)
+    const round = session?.game?.rounds[this.getGameState(sessionId).currentRound]
+    return round?.choices ? 1 : FREE_TEXT_ATTEMPTS
+  }
+
   /** Whether a guess may still be accepted from a player for the active round. */
   canGuess(sessionId, playerId) {
     const state = this.getGameState(sessionId)
     if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
     if (state.roundStartedAt === null) return 'Round has not started'
     if (Date.now() - state.roundStartedAt > ROUND_SECONDS * 1000 + GUESS_GRACE_MS) return 'Time is up'
-    if (this.roundResults.get(sessionId)?.get(state.currentRound)?.has(playerId)) return 'Already answered'
+    if (this.roundResults.get(sessionId)?.get(state.currentRound)?.get(playerId)?.done) return 'Already answered'
     return null
   }
 
@@ -174,13 +182,27 @@ export class SessionStore {
     return total
   }
 
+  /**
+   * Adds one guess to the player's round result. The player is done once correct or out of attempts.
+   * Returns the round's net points and how many attempts remain.
+   */
   recordGuess(sessionId, playerId, name, correct, points) {
     const { currentRound } = this.getGameState(sessionId)
     if (!this.roundResults.has(sessionId)) this.roundResults.set(sessionId, new Map())
     const rounds = this.roundResults.get(sessionId)
     if (!rounds.has(currentRound)) rounds.set(currentRound, new Map())
-    rounds.get(currentRound).set(playerId, { points, correct })
-    this.recordRoundAnswer(sessionId, playerId, name, true)
+    const results = rounds.get(currentRound)
+
+    const entry = results.get(playerId) ?? { points: 0, correct: false, attempts: 0, done: false }
+    entry.points += points
+    entry.attempts += 1
+    entry.correct = entry.correct || correct
+    const attemptsLeft = Math.max(0, this.maxAttempts(sessionId) - entry.attempts)
+    entry.done = entry.correct || attemptsLeft === 0
+    results.set(playerId, entry)
+
+    if (entry.done) this.recordRoundAnswer(sessionId, playerId, name, true)
+    return { roundPoints: entry.points, attemptsLeft }
   }
 
   /** Per-player points for the active round plus running totals, best first. */
@@ -203,7 +225,8 @@ export class SessionStore {
         name: p.name,
         roundPoints: current?.points ?? 0,
         roundCorrect: current?.correct ?? false,
-        answered: !!current,
+        answered: current?.done ?? false,
+        attempts: current?.attempts ?? 0,
         total,
         correct,
       }
@@ -236,7 +259,15 @@ export class SessionStore {
       roundOver,
       answered,
       total,
-      me: me && { id: me.id, answered: me.answered, roundPoints: me.roundPoints, roundCorrect: me.roundCorrect, total: me.total },
+      maxAttempts: this.maxAttempts(sessionId),
+      me: me && {
+        id: me.id,
+        answered: me.answered,
+        attempts: me.attempts,
+        roundPoints: me.roundPoints,
+        roundCorrect: me.roundCorrect,
+        total: me.total,
+      },
       standings: roundOver || state.finished ? standings : undefined,
     }
   }

@@ -231,7 +231,7 @@ function Standings({ rows, meId, title, showRound }: StandingsProps) {
             <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>
               {showRound && (
                 <>
-                  {p.roundCorrect ? `+${p.roundPoints}` : p.answered ? (p.roundPoints < 0 ? `${p.roundPoints}` : 'wrong') : 'no answer'} ·{' '}
+                  {p.roundCorrect ? `+${p.roundPoints}` : p.roundPoints < 0 ? `${p.roundPoints}` : p.answered || p.attempts > 0 ? 'wrong' : 'no answer'} ·{' '}
                 </>
               )}
               {p.total} pts
@@ -263,6 +263,8 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const [soloClues, setSoloClues] = useState(1)
   const [guess, setGuess] = useState('')
   const [wrong, setWrong] = useState<string[]>([])
+  const [lost, setLost] = useState(0)
+  const [lastMiss, setLastMiss] = useState<{ penalty: number; left: number } | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [soloStartedAt, setSoloStartedAt] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -282,6 +284,8 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const me = session?.me
   const mine: Outcome | null = outcome ?? (me?.answered ? { correct: me.roundCorrect, points: me.roundPoints, title: '' } : null)
   const roundOver = inSession ? !!session?.roundOver : outcome !== null
+  const maxAttempts = session?.maxAttempts ?? 1
+  const attemptsLeft = lastMiss ? lastMiss.left : Math.max(0, maxAttempts - (me?.attempts ?? 0))
   const revealedTitle = session?.answerRevealed ?? ''
   const allAnswered = inSession && !!session && session.total !== undefined && session.total > 0 && session.answered === session.total
   const canAnswer = !isGameMaster && !busy && !mine && !roundOver && roundStartedAt !== null && timeLeft > 0
@@ -346,12 +350,17 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     try {
       if (sessionState) {
         const result = await submitSessionGuess(sessionState.code, sessionState.playerId, answer)
-        // A session allows one answer per round, so a wrong guess also locks the player in.
-        setOutcome(
-          result.correct
-            ? { correct: true, points: result.points, title: result.title }
-            : { correct: false, points: -result.penalty, title: '' },
-        )
+        if (result.correct) {
+          setOutcome({ correct: true, points: result.points, title: result.title })
+        } else if (result.attemptsLeft > 0) {
+          // Free-text rounds allow several tries, each wrong one costing points.
+          setWrong((w) => [...w, answer])
+          setGuess('')
+          setLost((l) => l + result.penalty)
+          setLastMiss({ penalty: result.penalty, left: result.attemptsLeft })
+        } else {
+          setOutcome({ correct: false, points: -(lost + result.penalty), title: '' })
+        }
         live.refresh()
       } else {
         const result = await submitGuess(gameId, index, answer, clues)
@@ -427,12 +436,15 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
 
   let message = error
   if (!message) {
-    if (mine?.correct) message = `Correct! ${mine.title ? `It's "${mine.title}". ` : ''}+${mine.points} points`
+    if (mine?.correct) message = `Correct! ${mine.title ? `It's "${mine.title}". ` : ''}${mine.points >= 0 ? '+' : ''}${mine.points} points`
     else if (mine && inSession) {
-      const lost = mine.points < 0 ? ` ${Math.abs(mine.points)} points deducted.` : ' No points deducted.'
-      message = `Not this time.${lost}${revealedTitle ? ` It was "${revealedTitle}".` : ' Your answer is locked in.'}`
+      const lostText = mine.points < 0 ? ` ${Math.abs(mine.points)} points lost this round.` : ' No points deducted.'
+      message = `Not this time. No attempts left.${lostText}${revealedTitle ? ` It was "${revealedTitle}".` : ''}`
     } else if (mine) message = `Not this time. It was "${mine.title}".`
-    else if (wrong.length > 0) message = `"${wrong[wrong.length - 1]}" isn't right. Try again.`
+    else if (wrong.length > 0 && inSession && lastMiss) {
+      const cost = lastMiss.penalty > 0 ? `${lastMiss.penalty} points deducted.` : 'No points deducted.'
+      message = `"${wrong[wrong.length - 1]}" isn't right. ${cost} ${lastMiss.left} ${lastMiss.left === 1 ? 'attempt' : 'attempts'} left.`
+    } else if (wrong.length > 0) message = `"${wrong[wrong.length - 1]}" isn't right. Try again.`
   }
   const good = !!mine?.correct
   const bad = !good && (!!mine || wrong.length > 0 || !!error)
@@ -560,6 +572,11 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
           ) : (
             <form onSubmit={onSubmit} className="guess-form">
               <label htmlFor="guess">Your guess</label>
+              {inSession && (
+                <p className="hint" style={{ margin: 0 }}>
+                  Attempts left: {attemptsLeft} of {maxAttempts}. Each wrong guess deducts points.
+                </p>
+              )}
               <input
                 id="guess"
                 ref={inputRef}

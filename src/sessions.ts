@@ -57,6 +57,7 @@ export interface Standing {
   roundPoints: number
   roundCorrect: boolean
   answered: boolean
+  attempts: number
   total: number
   correct: number
 }
@@ -75,12 +76,14 @@ export interface SessionGameState {
   clues?: number
   /** Share of the normal points a correct answer earns at the current clue level. */
   clueMultiplier?: number
+  /** Guesses each player gets this round: 1 for multiple choice, more for free text. */
+  maxAttempts?: number
   roundSeconds?: number
   serverNow?: number
   roundOver?: boolean
   answered?: number
   total?: number
-  me?: { id: string; answered: boolean; roundPoints: number; roundCorrect: boolean; total: number }
+  me?: { id: string; answered: boolean; attempts: number; roundPoints: number; roundCorrect: boolean; total: number }
   standings?: Standing[]
 }
 
@@ -115,7 +118,9 @@ export async function getSessionGame<T>(code: string): Promise<T> {
   return res.json()
 }
 
-export type SessionGuessResult = { correct: false; penalty: number } | { correct: true; title: string; points: number }
+export type SessionGuessResult =
+  | { correct: false; penalty: number; attemptsLeft: number }
+  | { correct: true; title: string; points: number }
 
 export async function submitSessionGuess(code: string, playerId: string, guess: string): Promise<SessionGuessResult> {
   const res = await fetch(`/api/sessions/${code}/guess`, {
