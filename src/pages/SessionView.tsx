@@ -136,7 +136,7 @@ function SessionView() {
       {isGameMaster && (
         <section className="card">
           <h2>
-            <Icon name="peopleGroup" size={28} /> Participants ({participants.length})
+            <Icon name="handRaised" size={28} /> Participants ({participants.length})
           </h2>
           {loading && <p role="status">Loading participants…</p>}
           {error && (
@@ -158,7 +158,7 @@ function SessionView() {
                     gap: '12px',
                   }}
                 >
-                  <Icon name="checkmarkCircle" size={20} />
+                  <Icon name="checkMark" size={20} />
                   <span>
                     <strong>{p.name}</strong>
                     {p.name === playerState?.name && <span style={{ marginLeft: '8px', fontSize: '0.8rem', color: '#666' }}>(you)</span>}
