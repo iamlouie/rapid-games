@@ -219,12 +219,26 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster, answerRevealed])
 
-  // Load round leaderboard when outcome occurs
+  // Load round leaderboard when outcome occurs or when Game Master reveals answer
   useEffect(() => {
-    if (outcome && sessionState) {
+    if ((outcome || (isGameMaster && answerRevealed)) && sessionState) {
       void getRoundLeaderboard(sessionState.code).then(setLeaderboard).catch(() => {})
     }
-  }, [outcome, sessionState])
+  }, [outcome, answerRevealed, isGameMaster, sessionState])
+
+  // Poll leaderboard for real-time updates (when answer is revealed or outcome exists)
+  useEffect(() => {
+    if (!sessionState || (!outcome && !(isGameMaster && answerRevealed))) return
+    const timer = setInterval(async () => {
+      try {
+        const board = await getRoundLeaderboard(sessionState.code)
+        setLeaderboard(board)
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [outcome, answerRevealed, isGameMaster, sessionState])
 
   // Poll answer count for Game Master
   useEffect(() => {
@@ -577,7 +591,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             </div>
           )}
 
-          {sessionState && leaderboard.length > 0 && (
+          {(sessionState || isGameMaster) && leaderboard.length > 0 && (
             <section style={{
               background: '#f9f9f9',
               border: '2px solid #9db8f0',

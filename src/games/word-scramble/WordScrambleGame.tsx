@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState, advanceRound, endSession } from '../../sessions'
+import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState, advanceRound, endSession, getRoundLeaderboard } from '../../sessions'
 import {
   DIFFICULTY_CONFIG,
   createGame,
@@ -76,6 +76,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
   const [answerRevealed, setAnswerRevealed] = useState(false)
   const [revealedWord, setRevealedWord] = useState('')
   const [lastRoundNumber, setLastRoundNumber] = useState(0)
+  const [leaderboard, setLeaderboard] = useState<any[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const timeUpRef = useRef<() => void>(() => {})
@@ -187,6 +188,27 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
     }, 500)
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster, lastRoundNumber, timeLimit, onSessionEnded])
+
+  // Load round leaderboard when outcome occurs or when Game Master reveals answer
+  useEffect(() => {
+    if ((outcome || (isGameMaster && answerRevealed)) && sessionState) {
+      void getRoundLeaderboard(sessionState.code).then(setLeaderboard).catch(() => {})
+    }
+  }, [outcome, answerRevealed, isGameMaster, sessionState])
+
+  // Poll leaderboard for real-time updates (when answer is revealed or outcome exists)
+  useEffect(() => {
+    if (!sessionState || (!outcome && !(isGameMaster && answerRevealed))) return
+    const timer = setInterval(async () => {
+      try {
+        const board = await getRoundLeaderboard(sessionState.code)
+        setLeaderboard(board)
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [outcome, answerRevealed, isGameMaster, sessionState])
 
   useEffect(() => {
     if (solved) nextRef.current?.focus()
@@ -430,6 +452,40 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             )}
           </div>
         </>
+      )}
+
+      {(sessionState || isGameMaster) && leaderboard.length > 0 && (
+        <section style={{
+          background: '#f9f9f9',
+          border: '2px solid #9db8f0',
+          borderRadius: '12px',
+          padding: '16px',
+          marginTop: '16px',
+        }}>
+          <h3 style={{ marginTop: 0, marginBottom: '12px', textAlign: 'center' }}>
+            <Icon name="trophy" size={24} /> Round Scores
+          </h3>
+          <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {leaderboard.map((player, idx) => (
+              <li
+                key={player.name}
+                style={{
+                  padding: '12px 16px',
+                  background: idx === 0 ? '#fff9e6' : '#fff',
+                  border: `1px solid ${idx === 0 ? '#ffc107' : '#ddd'}`,
+                  borderRadius: '8px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontWeight: idx === 0 ? 'bold' : 'normal',
+                }}
+              >
+                <span>#{idx + 1} {player.name}</span>
+                <span style={{ color: '#4caf50', fontWeight: 'bold' }}>+{player.score} pts</span>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
 
       {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !solved && (
