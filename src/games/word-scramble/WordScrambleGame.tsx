@@ -242,7 +242,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             key={t.id}
             type="button"
             className="tile"
-            disabled={solved || usedIds.has(t.id)}
+            disabled={solved || usedIds.has(t.id) || isGameMaster}
             onClick={() => setAnswer((a) => a + t.ch)}
             aria-label={`Letter ${t.ch}`}
           >
@@ -324,9 +324,9 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
               autoCapitalize="characters"
               spellCheck={false}
               maxLength={round.letters.length}
-              disabled={answerLocked || remaining === 0}
+              disabled={answerLocked || remaining === 0 || isGameMaster}
             />
-            <button type="submit" className="primary" disabled={busy || answer.length === 0 || answerLocked || remaining === 0}>
+            <button type="submit" className="primary" disabled={busy || answer.length === 0 || answerLocked || remaining === 0 || isGameMaster}>
               {answerLocked ? '✓ Answer Locked' : 'Check'}
             </button>
           </form>

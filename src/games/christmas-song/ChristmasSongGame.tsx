@@ -408,12 +408,12 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
 
           {round.choices ? (
             <div className="choices" role="group" aria-label="Answer choices">
-              {round.choices.map((c) => (
+              {round.choices.filter(c => !wrong.includes(c)).map((c) => (
                 <button
                   key={c}
                   type="button"
                   className="choice"
-                  disabled={busy || wrong.includes(c) || answerLocked || timeLeft === 0}
+                  disabled={busy || answerLocked || timeLeft === 0 || isGameMaster}
                   onClick={() => void submit(c)}
                 >
                   {c}
@@ -430,9 +430,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                 onChange={(e) => setGuess(e.target.value)}
                 autoComplete="off"
                 maxLength={80}
-                disabled={answerLocked || timeLeft === 0}
+                disabled={answerLocked || timeLeft === 0 || isGameMaster}
               />
-              <button type="submit" className="primary" disabled={busy || answerLocked || timeLeft === 0}>
+              <button type="submit" className="primary" disabled={busy || answerLocked || timeLeft === 0 || isGameMaster}>
                 {answerLocked ? '✓ Answer Locked' : 'Guess'}
               </button>
             </form>
