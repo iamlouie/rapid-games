@@ -4,12 +4,15 @@ export const ROUND_SECONDS = 60
 // Network latency allowance for a guess sent just before the timer expires.
 const GUESS_GRACE_MS = 3000
 const MAX_CLUES = 3
-export const MAX_POINTS = 100
-export const MIN_POINTS = 10
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
-// Each unlocked clip length leaves a smaller share of the points.
-export const CLUE_MULTIPLIERS = [1, 0.75, 0.5]
+// Points range per clue level. The bands never overlap, so an answer with fewer clues always
+// scores higher than any answer after another clip is unlocked, even though the clock restarts.
+export const CLUE_BANDS = [
+  { max: 100, min: 70 },
+  { max: 60, min: 40 },
+  { max: 30, min: 10 },
+]
 
 const freshGameState = () => ({
   started: false,
@@ -126,9 +129,15 @@ export class SessionStore {
     return state
   }
 
+  /** Unlocking a longer clip gives players a fresh clock, and the speed bonus restarts for that clue level. */
   unlockClue(sessionId) {
     const state = this.getGameState(sessionId)
-    state.clues = Math.min(MAX_CLUES, state.clues + 1)
+    if (!state.started || state.finished || state.answerRevealed || state.clues >= MAX_CLUES) return state
+    state.clues += 1
+    if (state.roundStartedAt !== null) {
+      state.roundStartedAt = Date.now()
+      state.fastestMs = null
+    }
     return state
   }
 
@@ -159,21 +168,20 @@ export class SessionStore {
   }
 
   /**
-   * Correct: the fastest player of the round earns MAX_POINTS; everyone else loses points the later they answer,
-   * down to MIN_POINTS at the deadline. The result is then scaled by the clue level unlocked at answer time.
-   * Wrong: a fixed penalty, but a score never drops below zero.
+   * Correct: the fastest player at the current clue level earns that level's top points; later answers lose points
+   * down to the level's minimum at the deadline. Wrong: a fixed penalty, but a score never drops below zero.
    * Must be called once per answer, before recordGuess.
    */
   scoreAnswer(sessionId, playerId, correct) {
     const state = this.getGameState(sessionId)
     if (!correct) return -Math.min(WRONG_PENALTY, this.totalFor(sessionId, playerId))
 
+    const { max, min } = CLUE_BANDS[state.clues - 1]
     const elapsed = Math.max(0, Date.now() - state.roundStartedAt)
     if (state.fastestMs === null) state.fastestMs = elapsed
     const span = ROUND_SECONDS * 1000 - state.fastestMs
     const lateness = span > 0 ? Math.min(1, Math.max(0, (elapsed - state.fastestMs) / span)) : 1
-    const speedPoints = MAX_POINTS - (MAX_POINTS - MIN_POINTS) * lateness
-    return Math.max(1, Math.round(speedPoints * CLUE_MULTIPLIERS[state.clues - 1]))
+    return Math.round(max - (max - min) * lateness)
   }
 
   totalFor(sessionId, playerId) {
@@ -193,8 +201,9 @@ export class SessionStore {
     if (!rounds.has(currentRound)) rounds.set(currentRound, new Map())
     const results = rounds.get(currentRound)
 
-    const entry = results.get(playerId) ?? { points: 0, correct: false, attempts: 0, done: false }
+    const entry = results.get(playerId) ?? { points: 0, penalty: 0, correct: false, attempts: 0, done: false }
     entry.points += points
+    if (!correct) entry.penalty += -points
     entry.attempts += 1
     entry.correct = entry.correct || correct
     const attemptsLeft = Math.max(0, this.maxAttempts(sessionId) - entry.attempts)
@@ -224,6 +233,7 @@ export class SessionStore {
         id: this.publicId(sessionId, p.playerId),
         name: p.name,
         roundPoints: current?.points ?? 0,
+        roundPenalty: current?.penalty ?? 0,
         roundCorrect: current?.correct ?? false,
         answered: current?.done ?? false,
         attempts: current?.attempts ?? 0,
@@ -248,7 +258,8 @@ export class SessionStore {
       currentRound: state.currentRound,
       roundStartedAt: state.roundStartedAt,
       clues: state.clues,
-      clueMultiplier: CLUE_MULTIPLIERS[state.clues - 1],
+      maxPoints: CLUE_BANDS[state.clues - 1].max,
+      minPoints: CLUE_BANDS[state.clues - 1].min,
       answerRevealed: state.answerRevealed,
       sessionEnded: state.sessionEnded,
       finished: state.finished,
@@ -265,6 +276,7 @@ export class SessionStore {
         answered: me.answered,
         attempts: me.attempts,
         roundPoints: me.roundPoints,
+        roundPenalty: me.roundPenalty,
         roundCorrect: me.roundCorrect,
         total: me.total,
       },

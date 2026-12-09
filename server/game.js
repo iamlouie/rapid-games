@@ -37,11 +37,20 @@ export function shuffle(items) {
   return arr
 }
 
-/** Word-length pattern such as "_ _ _ _   _ _ _" that reveals no letters. */
-export function maskTitle(title) {
+/** Word-length pattern such as "_ _ _ _   _ _ _"; `revealFirst` shows the first letter of every word. */
+export function maskTitle(title, revealFirst = false) {
   return title
     .split(' ')
-    .map((w) => w.replace(/[A-Za-z0-9\u00C0-\u024F]/g, '_ ').trim())
+    .map((w) => {
+      let first = revealFirst
+      return w
+        .replace(/[A-Za-z0-9\u00C0-\u024F]/g, (ch) => {
+          if (!first) return '_ '
+          first = false
+          return `${ch} `
+        })
+        .trim()
+    })
     .join('   ')
 }
 
@@ -66,7 +75,7 @@ export class GameStore {
     const rounds = []
     settled.forEach((r, i) => {
       if (r.status === 'fulfilled' && rounds.length < ROUNDS_PER_GAME) {
-        rounds.push({ song: candidates[i], previewUrl: r.value, wrong: 0, done: false })
+        rounds.push({ song: candidates[i], previewUrl: r.value, wrong: 0, clueFloor: 1, done: false })
       }
     })
     if (rounds.length === 0) throw Object.assign(new Error('Music service unavailable'), { status: 502 })
@@ -106,8 +115,8 @@ export class GameStore {
     const { game, round } = this.getRound(gameId, index)
     if (round.done) throw Object.assign(new Error('Round already finished'), { status: 409 })
 
-    // Server-tracked wrong guesses set a floor so clients cannot claim fewer clues.
-    const clues = Math.min(MAX_CLUES, Math.max(claimedClues, 1 + round.wrong))
+    // Server-tracked wrong guesses and requested hints set a floor so clients cannot claim fewer clues.
+    const clues = Math.min(MAX_CLUES, Math.max(claimedClues, 1 + round.wrong, round.clueFloor))
     if (isCorrect(round.song, guess)) {
       round.done = true
       return { correct: true, title: round.song.title, points: scoreFor(game.difficulty, clues) }
@@ -125,6 +134,13 @@ export class GameStore {
 
   title(gameId, index) {
     return this.getRound(gameId, index).round.song.title
+  }
+
+  /** Solo hint for the given clue level; asking for the letter hint counts as using that clue. */
+  hint(gameId, index, clues) {
+    const { round } = this.getRound(gameId, index)
+    round.clueFloor = Math.max(round.clueFloor, clues)
+    return maskTitle(round.song.title, clues >= MAX_CLUES)
   }
 
   size(gameId) {

@@ -43,3 +43,6 @@ export const submitGuess = (g: string, round: number, guess: string, clues: numb
 
 export const giveUp = (g: string, round: number) =>
   post<{ title: string }>(`/api/games/${g}/rounds/${round}/give-up`)
+
+export const fetchHint = (g: string, round: number, clues: number) =>
+  post<{ hint: string }>(`/api/games/${g}/rounds/${round}/hint`, { clues })

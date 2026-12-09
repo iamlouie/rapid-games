@@ -29,6 +29,10 @@ describe('game rules', () => {
   it('masks titles without leaking letters', () => {
     expect(maskTitle('Last Christmas')).not.toMatch(/[A-Za-z]/)
   })
+
+  it('can reveal only the first letter of each word', () => {
+    expect(maskTitle('Last Christmas', true)).toBe('L _ _ _   C _ _ _ _ _ _ _ _')
+  })
 })
 
 describe('API', () => {
@@ -164,20 +168,22 @@ describe('multiplayer sessions', () => {
       await startRound()
       vi.setSystemTime(t0 + 2000)
       expect((await guess(ann, expected.title)).body.points).toBe(100)
-      // Halfway between the fastest answer and the deadline: 100 - 90 * 0.5.
+      // Halfway between the fastest answer and the deadline: 100 - 30 * 0.5.
       vi.setSystemTime(t0 + 31000)
-      expect((await guess(bob, expected.title)).body.points).toBe(55)
-      expect(await totalOf(bob)).toBe(55)
+      expect((await guess(bob, expected.title)).body.points).toBe(85)
+      expect(await totalOf(bob)).toBe(85)
 
       const wrongRound = async () => {
         await nextRound()
         await startRound()
         return (await guess(bob, 'nope')).body.penalty
       }
-      expect(await wrongRound()).toBe(20)
-      expect(await totalOf(bob)).toBe(35)
-      expect(await wrongRound()).toBe(20)
-      expect(await wrongRound()).toBe(15)
+      for (const expectedTotal of [65, 45, 25, 5]) {
+        expect(await wrongRound()).toBe(20)
+        expect(await totalOf(bob)).toBe(expectedTotal)
+      }
+      // Only 5 points were left to lose, then nothing.
+      expect(await wrongRound()).toBe(5)
       expect(await totalOf(bob)).toBe(0)
       expect(await wrongRound()).toBe(0)
       expect(await totalOf(bob)).toBe(0)
@@ -195,11 +201,37 @@ describe('multiplayer sessions', () => {
       expect((await guess(players[0], expected.title)).body.points).toBe(100)
 
       await host(request(app).post(`/api/sessions/${code}/clue`))
-      expect((await request(app).get(`/api/sessions/${code}/state`)).body.clueMultiplier).toBe(0.75)
-      expect((await guess(players[1], expected.title)).body.points).toBe(75)
+      const clue2 = (await request(app).get(`/api/sessions/${code}/state`)).body
+      expect(clue2).toMatchObject({ maxPoints: 60, minPoints: 40 })
+      // Clue 2 only shows the plain pattern (already in the game payload); the letters stay server-side.
+      expect(clue2.hint).toBeUndefined()
+      // The clock restarted, yet the best clue-2 answer is still below the worst possible clue-1 answer (70).
+      expect((await guess(players[1], expected.title)).body.points).toBe(60)
 
       await host(request(app).post(`/api/sessions/${code}/clue`))
-      expect((await guess(players[2], expected.title)).body.points).toBe(50)
+      const clue3 = (await request(app).get(`/api/sessions/${code}/state`)).body
+      expect(clue3.hint).toBe(maskTitle(expected.title, true))
+      expect((await guess(players[2], expected.title)).body.points).toBe(30)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('still rewards speed within clue 2 and clue 3', async () => {
+    const { app, code, host, players, expected, guess } = await setup(['Ann', 'Bob', 'Cy'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      await host(request(app).post(`/api/sessions/${code}/round-start`))
+      await host(request(app).post(`/api/sessions/${code}/clue`))
+
+      // Clue 2 band is 60 down to 40; the clock restarted at t0, so lateness is measured from the first answer.
+      vi.setSystemTime(t0 + 2000)
+      expect((await guess(players[0], expected.title)).body.points).toBe(60)
+      vi.setSystemTime(t0 + 31000)
+      expect((await guess(players[1], expected.title)).body.points).toBe(50)
+      vi.setSystemTime(t0 + 60000)
+      expect((await guess(players[2], expected.title)).body.points).toBe(40)
     } finally {
       vi.useRealTimers()
     }
@@ -238,6 +270,34 @@ describe('multiplayer sessions', () => {
     await easy.host(request(easy.app).post(`/api/sessions/${easy.code}/round-start`))
     expect((await easy.guess(easy.players[0], 'nope')).body.attemptsLeft).toBe(0)
     expect((await easy.guess(easy.players[0], easy.expected.title)).status).toBe(409)
+  })
+
+  it('restarts the round clock each time a longer clip is unlocked', async () => {
+    const { app, code, host, players, expected, guess } = await setup(['Ann', 'Bob'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`)).body
+      // Unlocked before the clip played: the clue level rises (clue 2) but there is no clock to restart yet.
+      await host(request(app).post(`/api/sessions/${code}/clue`))
+      expect((await stateOf()).roundStartedAt).toBeNull()
+
+      await host(request(app).post(`/api/sessions/${code}/round-start`))
+      expect((await stateOf()).roundStartedAt).toBe(t0)
+
+      vi.setSystemTime(t0 + 40000)
+      await host(request(app).post(`/api/sessions/${code}/clue`))
+      expect((await stateOf()).roundStartedAt).toBe(t0 + 40000)
+
+      // Two seconds into the new clock this is the fastest answer, worth the top of the clue-3 band (30).
+      vi.setSystemTime(t0 + 42000)
+      expect((await guess(players[0], expected.title)).body.points).toBe(30)
+      // The fresh 60s window (plus grace) has passed.
+      vi.setSystemTime(t0 + 104000)
+      expect((await guess(players[1], expected.title)).status).toBe(409)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('restricts host actions and rejects forged or outside players', async () => {

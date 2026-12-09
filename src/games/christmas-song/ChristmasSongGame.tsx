@@ -5,6 +5,7 @@ import {
   ROUND_SECONDS,
   SNIPPET_SECONDS,
   createGame,
+  fetchHint,
   giveUp as apiGiveUp,
   submitGuess,
   type Difficulty,
@@ -53,6 +54,16 @@ interface LiveSession {
 }
 
 const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium: 'bell', hard: 'crown' }
+
+/** Formats points with an explicit sign for gains ("+35"); losses already carry "-". */
+const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
+
+/** Shows points earned this round and, separately, points lost to wrong guesses (e.g. "+35 -20"). */
+function roundLabel(p: Standing): string {
+  if (p.roundCorrect) return `${signed(p.roundPoints + p.roundPenalty)}${p.roundPenalty ? ` -${p.roundPenalty}` : ''}`
+  if (p.roundPenalty > 0) return `-${p.roundPenalty}`
+  return p.answered || p.attempts > 0 ? 'wrong' : 'no answer'
+}
 
 const SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
   left: (i * 37) % 100,
@@ -136,11 +147,21 @@ interface PlayerProps {
   onFirstPlay: () => void
 }
 
-/** Plays a preview but stops it at `limit` seconds. Native controls are avoided so the limit can't be scrubbed past. */
+/** Plays a preview and loops it at `limit` seconds until paused. Native controls are avoided so the limit can't be scrubbed past. */
 function SnippetPlayer({ src, limit, onFirstPlay }: PlayerProps) {
   const audioRef = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState(false)
+
+  // timeupdate is too coarse to loop precisely, so check often while playing.
+  useEffect(() => {
+    if (!playing) return
+    const timer = setInterval(() => {
+      const a = audioRef.current
+      if (a && a.currentTime >= limit) a.currentTime = 0
+    }, 100)
+    return () => clearInterval(timer)
+  }, [playing, limit])
 
   const toggle = () => {
     const a = audioRef.current
@@ -159,16 +180,13 @@ function SnippetPlayer({ src, limit, onFirstPlay }: PlayerProps) {
         ref={audioRef}
         src={src}
         preload="none"
+        loop
         onPlay={() => {
           setPlaying(true)
           onFirstPlay()
         }}
         onPause={() => setPlaying(false)}
-        onEnded={() => setPlaying(false)}
         onError={() => setError(true)}
-        onTimeUpdate={(e) => {
-          if (e.currentTarget.currentTime >= limit) e.currentTarget.pause()
-        }}
       />
       <button type="button" className="primary play" onClick={toggle} aria-pressed={playing}>
         <Icon name={playing ? 'pauseButton' : 'playButton'} size={26} />
@@ -231,7 +249,7 @@ function Standings({ rows, meId, title, showRound }: StandingsProps) {
             <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>
               {showRound && (
                 <>
-                  {p.roundCorrect ? `+${p.roundPoints}` : p.roundPoints < 0 ? `${p.roundPoints}` : p.answered || p.attempts > 0 ? 'wrong' : 'no answer'} ·{' '}
+                  {roundLabel(p)} ·{' '}
                 </>
               )}
               {p.total} pts
@@ -261,6 +279,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const inSession = !!sessionState
   const session = live.state
   const [soloClues, setSoloClues] = useState(1)
+  const [soloHint, setSoloHint] = useState<string | null>(null)
   const [guess, setGuess] = useState('')
   const [wrong, setWrong] = useState<string[]>([])
   const [lost, setLost] = useState(0)
@@ -309,6 +328,14 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     if (canAnswer) inputRef.current?.focus()
   }, [canAnswer])
 
+  // The first-letter hint stays on the server until the final clue is reached.
+  useEffect(() => {
+    if (inSession || soloClues < MAX_CLUES || soloHint) return
+    fetchHint(gameId, index, soloClues)
+      .then((r) => setSoloHint(r.hint))
+      .catch(() => {})
+  }, [inSession, soloClues, soloHint, gameId, index])
+
   useEffect(() => {
     if (isGameMaster && session?.answerRevealed) nextRef.current?.focus()
   }, [isGameMaster, session?.answerRevealed])
@@ -333,6 +360,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     if (clues >= MAX_CLUES) return
     if (!sessionState) {
       setSoloClues((c) => Math.min(MAX_CLUES, c + 1))
+      setSoloStartedAt((t) => (t === null ? t : Date.now()))
       return
     }
     try {
@@ -370,6 +398,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
           setWrong((w) => [...w, answer])
           setGuess('')
           setSoloClues((c) => Math.min(MAX_CLUES, c + 1))
+          setSoloStartedAt((t) => (t === null ? t : Date.now()))
         }
       }
     } catch (e) {
@@ -432,11 +461,17 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   }
 
   const limit = !inSession && outcome ? SNIPPET_SECONDS[MAX_CLUES - 1] : SNIPPET_SECONDS[clues - 1]
-  const showHint = clues >= MAX_CLUES && !roundOver && round.hint
+  // Clue 2 shows the title pattern; clue 3 adds the first letter, which only the server knows.
+  const hintText = clues >= MAX_CLUES ? (inSession ? (session?.hint ?? round.hint) : (soloHint ?? round.hint)) : round.hint
+  const showHint = clues >= 2 && !roundOver && !!hintText
 
   let message = error
   if (!message) {
-    if (mine?.correct) message = `Correct! ${mine.title ? `It's "${mine.title}". ` : ''}${mine.points >= 0 ? '+' : ''}${mine.points} points`
+    if (mine?.correct) {
+      const penalty = Math.max(lost, me?.roundPenalty ?? 0)
+      const earned = mine.points + (inSession ? penalty : 0)
+      message = `Correct! ${mine.title ? `It's "${mine.title}". ` : ''}${signed(earned)} points${penalty > 0 && inSession ? ` (${penalty} lost on wrong guesses)` : ''}`
+    }
     else if (mine && inSession) {
       const lostText = mine.points < 0 ? ` ${Math.abs(mine.points)} points lost this round.` : ' No points deducted.'
       message = `Not this time. No attempts left.${lostText}${revealedTitle ? ` It was "${revealedTitle}".` : ''}`
@@ -484,7 +519,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
         <Icon name="musicalNotes" size={28} /> Name that Christmas tune
       </h2>
 
-      {(isGameMaster || !inSession) && <SnippetPlayer key={limit} src={round.audioUrl} limit={limit} onFirstPlay={onFirstPlay} />}
+      {(isGameMaster || !inSession) && <SnippetPlayer src={round.audioUrl} limit={limit} onFirstPlay={onFirstPlay} />}
       {!isGameMaster && inSession && (
         <p style={{ padding: '12px', background: '#f0f0f0', borderRadius: '8px', textAlign: 'center', color: '#666' }}>
           {waitingForClip ? '🎵 Waiting for the Game Master to play the clip…' : '🎵 Listening to the song…'}
@@ -492,13 +527,16 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       )}
       <p className="clue-info">
         Clue {clues} of {MAX_CLUES}: you can hear the first {SNIPPET_SECONDS[clues - 1]} seconds.
-        {inSession && session?.clueMultiplier !== undefined && (
-          <> Correct answers now earn {Math.round(session.clueMultiplier * 100)}% of the points.</>
+        {inSession && session?.maxPoints !== undefined && (
+          <>
+            {' '}
+            Correct answers now earn {session.minPoints}-{session.maxPoints} points.
+          </>
         )}
         {showHint && (
           <>
             {' '}
-            Title pattern: <span className="mask">{round.hint}</span>
+            Title pattern: <span className="mask">{hintText}</span>
           </>
         )}
       </p>

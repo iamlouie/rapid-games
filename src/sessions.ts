@@ -55,6 +55,7 @@ export interface Standing {
   id: string
   name: string
   roundPoints: number
+  roundPenalty: number
   roundCorrect: boolean
   answered: boolean
   attempts: number
@@ -74,16 +75,19 @@ export interface SessionGameState {
   gameId?: string | null
   roundStartedAt?: number | null
   clues?: number
-  /** Share of the normal points a correct answer earns at the current clue level. */
-  clueMultiplier?: number
+  /** Range of points a correct answer earns at the current clue level. */
+  maxPoints?: number
+  minPoints?: number
   /** Guesses each player gets this round: 1 for multiple choice, more for free text. */
   maxAttempts?: number
+  /** Title pattern including the first letter; only present once the final clue is unlocked. */
+  hint?: string
   roundSeconds?: number
   serverNow?: number
   roundOver?: boolean
   answered?: number
   total?: number
-  me?: { id: string; answered: boolean; attempts: number; roundPoints: number; roundCorrect: boolean; total: number }
+  me?: { id: string; answered: boolean; attempts: number; roundPoints: number; roundPenalty: number; roundCorrect: boolean; total: number }
   standings?: Standing[]
 }
 

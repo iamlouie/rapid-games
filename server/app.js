@@ -7,7 +7,7 @@ import express from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import { DIFFICULTIES } from './catalog.js'
-import { GameStore, MAX_CLUES } from './game.js'
+import { GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
 import { createScrambleRouter } from './scramble.js'
 import { ScoresStore } from './scores.js'
@@ -62,8 +62,17 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
       const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : undefined
+      const snapshot = sessionStore.getPublicState(sessionId, playerId)
+      // The first-letter hint is only sent once the final clue is unlocked, so it can't be read ahead of time.
+      if (session.gameInstanceId && snapshot.clues >= MAX_CLUES && !snapshot.finished) {
+        try {
+          snapshot.hint = maskTitle(store.title(session.gameInstanceId, snapshot.currentRound), true)
+        } catch {
+          // The game expired; clients fall back to the plain pattern.
+        }
+      }
       res.setHeader('Cache-Control', 'no-store')
-      res.json(sessionStore.getPublicState(sessionId, playerId))
+      res.json(snapshot)
     } catch (e) {
       next(e)
     }
@@ -372,6 +381,18 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
         return res.status(400).json({ error: 'Invalid clues' })
       }
       res.json(store.guess(req.params.id, round, guess, clues))
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/games/:id/rounds/:round/hint', (req, res, next) => {
+    try {
+      const round = parseRound(req)
+      if (round < 0) return res.status(400).json({ error: 'Invalid round' })
+      const { clues } = req.body ?? {}
+      if (!Number.isInteger(clues) || clues < 1 || clues > MAX_CLUES) return res.status(400).json({ error: 'Invalid clues' })
+      res.json({ hint: store.hint(req.params.id, round, clues) })
     } catch (e) {
       next(e)
     }
