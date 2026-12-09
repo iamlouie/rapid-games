@@ -29,16 +29,28 @@ function SessionView() {
   const [error, setError] = useState('')
   const [gameStarted, setGameStarted] = useState(false)
   const [changingDifficulty, setChangingDifficulty] = useState(false)
+  const [selectedDifficulty, setSelectedDifficulty] = useState(playerState?.difficulty || 'easy')
 
   const isGameMaster = playerState?.name === 'Game Master'
 
-  const handleChangeDifficulty = (newDifficulty: string) => {
+  const handleSelectDifficulty = (newDifficulty: string) => {
+    setSelectedDifficulty(newDifficulty)
+  }
+
+  const handleConfirmDifficulty = async () => {
     if (playerState) {
-      setPlayerState({
+      const updatedPlayerState = {
         ...playerState,
-        difficulty: newDifficulty,
-      })
-      setChangingDifficulty(false)
+        difficulty: selectedDifficulty,
+      }
+      setPlayerState(updatedPlayerState)
+      try {
+        await startSessionGame(code!)
+        await new Promise(r => setTimeout(r, 100))
+        navigate(`/games/${playerState.gameId}`, { state: updatedPlayerState })
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to start game')
+      }
     }
   }
 
@@ -93,21 +105,6 @@ function SessionView() {
   }
   const game = GAMES[playerState.gameId] || { title: 'Game', icon: 'gameDie' }
 
-  const handleStartGame = () => {
-    // Show difficulty selection first
-    setChangingDifficulty(true)
-  }
-
-  const handleConfirmDifficulty = async () => {
-    try {
-      await startSessionGame(code!)
-      await new Promise(r => setTimeout(r, 100))
-      navigate(`/games/${playerState.gameId}`, { state: playerState })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to start game')
-    }
-  }
-
   return (
     <div className="session">
       <header className="session-header">
@@ -154,7 +151,7 @@ function SessionView() {
         {!changingDifficulty && (
           <button
             type="button"
-            onClick={handleStartGame}
+            onClick={() => setChangingDifficulty(true)}
             disabled={!isGameMaster}
             title={isGameMaster ? 'Start the game' : 'Only Game Master can start'}
             style={{
@@ -176,8 +173,14 @@ function SessionView() {
                 key={d}
                 type="button"
                 className={`level ${d}`}
-                onClick={() => handleChangeDifficulty(d)}
-                style={{ cursor: 'pointer' }}
+                onClick={() => handleSelectDifficulty(d)}
+                style={{
+                  cursor: 'pointer',
+                  opacity: selectedDifficulty === d ? 1 : 0.6,
+                  transform: selectedDifficulty === d ? 'scale(1.02)' : 'scale(1)',
+                  boxShadow: selectedDifficulty === d ? '0 0 0 3px rgba(76, 175, 80, 0.5)' : 'none',
+                  transition: 'all 0.2s ease',
+                }}
               >
                 <span className="level-icon">
                   <Icon name={d === 'easy' ? 'wrappedGift' : d === 'medium' ? 'bell' : 'crown'} size={48} />

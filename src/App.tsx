@@ -40,8 +40,8 @@ function App() {
 
   if (!loaded) return <p style={{ textAlign: 'center', padding: '40px' }}>Loading…</p>
 
-  const isSessionGame = location.pathname.startsWith('/session/')
   const sessionState = location.state
+  const isSessionGame = !!sessionState && typeof sessionState === 'object' && 'sessionId' in sessionState
 
   return (
     <main>
