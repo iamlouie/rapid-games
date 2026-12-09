@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore, recordRoundAnswer, getAnswerCount } from '../../sessions'
+import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState } from '../../sessions'
 import {
   DIFFICULTY_CONFIG,
   createGame,
@@ -73,6 +73,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
   const [remaining, setRemaining] = useState(timeLimit)
   const [answerLocked, setAnswerLocked] = useState(false)
   const [answerRevealed, setAnswerRevealed] = useState(false)
+  const [revealedWord, setRevealedWord] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const timeUpRef = useRef<() => void>(() => {})
@@ -115,6 +116,32 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
     return () => clearInterval(id)
   }, [solved, timeLimit])
 
+  // Sync revealed word to backend when answer is revealed
+  useEffect(() => {
+    if (revealedWord && sessionState && isGameMaster === false) {
+      void revealSessionAnswer(sessionState.code, revealedWord).catch(() => {})
+    }
+  }, [revealedWord, sessionState, isGameMaster])
+
+  // Poll for revealed answer from Game Master (participants)
+  useEffect(() => {
+    if (!sessionState || isGameMaster || answerRevealed) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.answerRevealed) {
+          setAnswerRevealed(true)
+          if (state.answerRevealed !== 'revealed') {
+            setRevealedWord(state.answerRevealed)
+          }
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, isGameMaster, answerRevealed])
+
   // Poll answer count for Game Master
   useEffect(() => {
     if (!sessionState || isGameMaster === false || !sessionState.name) return
@@ -152,6 +179,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       const r = await apiGuess(gameId, answer)
       if (r.correct) {
         resolve({ correct: true, word: r.word, points: r.points, timeUp: false, finished: r.finished, score: r.score, correctCount: r.correctCount })
+        setRevealedWord(r.word)
         setAnswerLocked(true)
         // Record when participant answers
         if (!isGameMaster && sessionState?.playerId && sessionState?.name) {
@@ -314,7 +342,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
               fontWeight: 'bold',
               color: '#2e7d32',
             }}>
-              Answer revealed by Game Master
+              {revealedWord ? `📝 The answer is: ${revealedWord}` : 'Answer revealed by Game Master'}
             </div>
           )}
 
@@ -357,6 +385,24 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             )}
           </div>
         </>
+      )}
+
+      {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !solved && (
+        <button 
+          ref={nextRef} 
+          type="button" 
+          className="primary" 
+          disabled={busy}
+          onClick={() => void goNext()}
+          style={{
+            padding: '12px 24px',
+            fontSize: '1rem',
+            fontWeight: 'bold',
+            background: '#4caf50',
+          }}
+        >
+          Next Round
+        </button>
       )}
 
       {solved && (

@@ -169,6 +169,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const [answerLocked, setAnswerLocked] = useState(false)
   const [timeLeft, setTimeLeft] = useState(60)
   const [answerRevealed, setAnswerRevealed] = useState(false)
+  const [revealedTitle, setRevealedTitle] = useState('')
   const [leaderboard, setLeaderboard] = useState<any[]>([])
   const [answerCount, setAnswerCount] = useState({ answered: 0, total: 0 })
   const inputRef = useRef<HTMLInputElement>(null)
@@ -190,12 +191,12 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     }
   }, [timeLeft, answerLocked, isGameMaster])
 
-  // Sync reveal answer to backend when Game Master reveals
+  // Sync reveal answer to backend when Game Master reveals or when answer is revealed
   useEffect(() => {
-    if (answerRevealed && sessionState && isGameMaster) {
-      void revealSessionAnswer(sessionState.code, 'revealed')
+    if (revealedTitle && sessionState && isGameMaster) {
+      void revealSessionAnswer(sessionState.code, revealedTitle)
     }
-  }, [answerRevealed, sessionState, isGameMaster])
+  }, [revealedTitle, sessionState, isGameMaster])
 
   // Poll for revealed answer from Game Master (participants)
   useEffect(() => {
@@ -205,6 +206,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
         const state = await getSessionGameState(sessionState.code)
         if (state.answerRevealed) {
           setAnswerRevealed(true)
+          if (state.answerRevealed !== 'revealed') {
+            setRevealedTitle(state.answerRevealed)
+          }
         }
       } catch {
         // Silently fail
@@ -259,6 +263,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       const result = await submitGuess(gameId, index, answer, revealed)
       if (result.correct) {
         setOutcome({ correct: true, points: result.points, title: result.title })
+        setRevealedTitle(result.title)
         setAnswerLocked(true)
         await recordAnswer()
       } else {
@@ -404,7 +409,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
               fontWeight: 'bold',
               color: '#2e7d32',
             }}>
-              Answer revealed by Game Master
+              {revealedTitle ? `🎵 The answer is: ${revealedTitle}` : 'Answer revealed by Game Master'}
             </div>
           )}
 
@@ -456,6 +461,25 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             )}
           </div>
         </>
+      )}
+
+      {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !outcome && (
+        <div style={{ marginBottom: '20px', textAlign: 'center' }}>
+          <button 
+            ref={nextRef} 
+            type="button" 
+            className="primary" 
+            onClick={() => onFinish({ correct: false, points: 0, title: '' })}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#4caf50',
+            }}
+          >
+            {isLast ? 'See results' : 'Next Round'}
+          </button>
+        </div>
       )}
 
       {outcome && (
