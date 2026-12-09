@@ -241,7 +241,12 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
         <Icon name="musicalNotes" size={28} /> Name that Christmas tune
       </h2>
 
-      <SnippetPlayer key={limit} src={round.audioUrl} limit={limit} />
+      {isGameMaster && <SnippetPlayer key={limit} src={round.audioUrl} limit={limit} />}
+      {!isGameMaster && (
+        <p style={{ padding: '12px', background: '#f0f0f0', borderRadius: '8px', textAlign: 'center', color: '#666' }}>
+          🎵 Listening to the song...
+        </p>
+      )}
       <p className="clue-info">
         Clue {revealed} of {MAX_CLUES}: you can hear the first {SNIPPET_SECONDS[revealed - 1]} seconds.
         {revealed >= MAX_CLUES && !outcome && round.hint && (
@@ -403,7 +408,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
         <p className="tagline">Listen and name the Christmas song</p>
       </header>
 
-      {!game && (
+      {!game && !sessionState && (
         <section aria-labelledby="pick" className="card">
           <h2 id="pick">Choose a difficulty</h2>
           <div className="levels">
@@ -434,6 +439,12 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
             Each song starts with a 5 second clip. Unlock 15 and 30 second clips for fewer points. Wrong guesses unlock
             the next clip automatically. Turn your sound on!
           </p>
+        </section>
+      )}
+
+      {!game && sessionState && (
+        <section className="card" style={{ textAlign: 'center' }}>
+          <p role="status">Loading game…</p>
         </section>
       )}
 

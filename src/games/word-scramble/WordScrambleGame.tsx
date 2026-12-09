@@ -354,7 +354,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
         <p className="tagline">Unscramble the letters before time runs out</p>
       </header>
 
-      {!game && (
+      {!game && !sessionState && (
         <section aria-labelledby="pick" className="card">
           <h2 id="pick">Choose a difficulty</h2>
           <div className="levels">
@@ -385,6 +385,12 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
             Click the letters or type your answer. Faster solves earn bonus points and each hint costs points. Any valid
             word using all the letters counts.
           </p>
+        </section>
+      )}
+
+      {!game && sessionState && (
+        <section className="card" style={{ textAlign: 'center' }}>
+          <p role="status">Loading game…</p>
         </section>
       )}
 

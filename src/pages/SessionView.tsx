@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../Icon'
-import { getSessionLeaderboard, getSessionParticipants, startSessionGame, getSessionGameState } from '../sessions'
+import { getSessionParticipants, startSessionGame, getSessionGameState } from '../sessions'
+import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
 
 interface SessionPlayerState {
   code: string
@@ -10,12 +11,6 @@ interface SessionPlayerState {
   name: string
   gameId: string
   difficulty: string
-}
-
-interface SessionLeaderboardEntry {
-  name: string
-  score: number
-  plays: number
 }
 
 interface Participant {
@@ -28,14 +23,24 @@ function SessionView() {
   const { code } = useParams<{ code: string }>()
   const location = useLocation()
   const navigate = useNavigate()
-  const [playerState] = useState<SessionPlayerState | null>(location.state)
+  const [playerState, setPlayerState] = useState<SessionPlayerState | null>(location.state)
   const [participants, setParticipants] = useState<Participant[]>([])
-  const [leaderboard, setLeaderboard] = useState<SessionLeaderboardEntry[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [gameStarted, setGameStarted] = useState(false)
+  const [changingDifficulty, setChangingDifficulty] = useState(false)
 
   const isGameMaster = playerState?.name === 'Game Master'
+
+  const handleChangeDifficulty = (newDifficulty: string) => {
+    if (playerState) {
+      setPlayerState({
+        ...playerState,
+        difficulty: newDifficulty,
+      })
+      setChangingDifficulty(false)
+    }
+  }
 
   // Auto-redirect participants when game starts
   useEffect(() => {
@@ -53,20 +58,16 @@ function SessionView() {
       }
     }
 
-    const interval = setInterval(checkGameStarted, 500)
+    const interval = setInterval(checkGameStarted, 300)
     return () => clearInterval(interval)
   }, [code, playerState, isGameMaster, gameStarted, navigate])
 
   useEffect(() => {
     if (!code) return
     const interval = setInterval(() => {
-      Promise.all([
-        getSessionParticipants(code).catch(() => []),
-        getSessionLeaderboard(code).catch(() => []),
-      ])
-        .then(([partList, scores]) => {
+      getSessionParticipants(code)
+        .then((partList) => {
           setParticipants(partList)
-          setLeaderboard(scores)
         })
         .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load session data'))
         .finally(() => setLoading(false))
@@ -92,9 +93,15 @@ function SessionView() {
   }
   const game = GAMES[playerState.gameId] || { title: 'Game', icon: 'gameDie' }
 
-  const handleStartGame = async () => {
+  const handleStartGame = () => {
+    // Show difficulty selection first
+    setChangingDifficulty(true)
+  }
+
+  const handleConfirmDifficulty = async () => {
     try {
       await startSessionGame(code!)
+      await new Promise(r => setTimeout(r, 100))
       navigate(`/games/${playerState.gameId}`, { state: playerState })
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to start game')
@@ -109,6 +116,31 @@ function SessionView() {
             <Icon name={game.icon as any} size={32} /> {game.title}
           </h1>
           <p className="session-code">Code: {code}</p>
+          {isGameMaster && !changingDifficulty && (
+            <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#333', marginTop: '8px' }}>
+              Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
+              <button
+                type="button"
+                onClick={() => setChangingDifficulty(true)}
+                style={{
+                  marginLeft: '12px',
+                  padding: '4px 8px',
+                  fontSize: '0.85rem',
+                  background: '#e8f0ff',
+                  border: '1px solid #9db8f0',
+                  borderRadius: '4px',
+                  cursor: 'pointer',
+                }}
+              >
+                Change
+              </button>
+            </p>
+          )}
+          {!isGameMaster && (
+            <p style={{ fontSize: '0.95rem', fontWeight: 500, color: '#333', marginTop: '8px' }}>
+              Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
+            </p>
+          )}
           <p style={{ fontSize: '0.9rem', color: '#666', marginTop: '4px' }}>
             {isGameMaster ? (
               <span>
@@ -132,6 +164,62 @@ function SessionView() {
           {isGameMaster ? 'Start Game' : 'Waiting…'}
         </button>
       </header>
+
+      {isGameMaster && changingDifficulty && (
+        <section className="card">
+          <h2 style={{ marginBottom: '16px' }}>Select Difficulty</h2>
+          <div className="levels">
+            {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`level ${d}`}
+                onClick={() => handleChangeDifficulty(d)}
+                style={{ cursor: 'pointer' }}
+              >
+                <span className="level-icon">
+                  <Icon name={d === 'easy' ? 'wrappedGift' : d === 'medium' ? 'bell' : 'crown'} size={48} />
+                </span>
+                <span className="level-text">
+                  <strong>{DIFFICULTY_CONFIG[d].label}</strong>
+                  <span>{DIFFICULTY_CONFIG[d].description}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          <div style={{ marginTop: '20px', display: 'flex', gap: '12px', justifyContent: 'center' }}>
+            <button
+              type="button"
+              onClick={handleConfirmDifficulty}
+              style={{
+                padding: '10px 20px',
+                background: '#4CAF50',
+                color: 'white',
+                border: 'none',
+                borderRadius: '6px',
+                cursor: 'pointer',
+                fontWeight: 'bold',
+              }}
+            >
+              Start Game
+            </button>
+            <button
+              type="button"
+              onClick={() => setChangingDifficulty(false)}
+              style={{
+                padding: '10px 20px',
+                background: '#e0e0e0',
+                color: '#333',
+                border: 'none',
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
 
       {isGameMaster && (
         <section className="card">
@@ -170,38 +258,6 @@ function SessionView() {
           {!loading && participants.length === 0 && <p>Waiting for participants to join…</p>}
         </section>
       )}
-
-      <section className="card">
-        <h2>
-          <Icon name="trophy" size={28} /> Live Leaderboard
-        </h2>
-        {loading && <p role="status">Loading scores…</p>}
-        {error && (
-          <p role="alert" className="feedback bad">
-            {error}
-          </p>
-        )}
-        {!loading && leaderboard.length > 0 && (
-          <ol className="leaderboard" aria-label="Session scores">
-            {leaderboard.map((entry, i) => (
-              <li key={entry.name} style={{ opacity: entry.name === playerState?.name ? 1 : 0.8 }}>
-                <span className="rank">
-                  {i === 0 ? <Icon name="trophy" size={20} /> : i === 1 ? <Icon name="crown" size={20} /> : `${i + 1}.`}
-                </span>
-                <span className="name">
-                  {entry.name}
-                  {entry.name === playerState?.name && <span style={{ marginLeft: '8px', fontSize: '0.8rem' }}>(you)</span>}
-                  {entry.name === 'Game Master' && <span style={{ marginLeft: '8px', fontSize: '0.8rem' }}>👑</span>}
-                </span>
-                <span className="score">
-                  <Icon name="glowingStar" size={18} /> {entry.score}
-                </span>
-              </li>
-            ))}
-          </ol>
-        )}
-        {!loading && leaderboard.length === 0 && <p>Waiting for participants to join and play…</p>}
-      </section>
     </div>
   )
 }

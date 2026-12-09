@@ -3,33 +3,21 @@ import { useNavigate } from 'react-router-dom'
 import { Icon } from '../Icon'
 import { GAMES } from '../games/registry'
 import { createSession } from '../sessions'
-import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
 
 function CreateSession() {
-  const [step, setStep] = useState<'game' | 'difficulty' | 'created'>('game')
+  const [step, setStep] = useState<'game' | 'created'>('game')
   const [selectedGame, setSelectedGame] = useState<string | null>(null)
-  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | null>(null)
   const [code, setCode] = useState<string | null>(null)
-  const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
 
-  const handleGameSelect = (gameId: string) => {
+  const handleGameSelect = async (gameId: string) => {
     setSelectedGame(gameId)
-    setStep('difficulty')
-  }
-
-  const handleDifficultySelect = async (difficulty: Difficulty) => {
-    if (!selectedGame) return
-    setSelectedDifficulty(difficulty)
-    setLoading(true)
     try {
-      const { code: sessionCode } = await createSession(selectedGame, difficulty)
+      const { code: sessionCode } = await createSession(gameId, 'easy')
       setCode(sessionCode)
       setStep('created')
     } catch (e) {
       // Error creating session
-    } finally {
-      setLoading(false)
     }
   }
 
@@ -70,41 +58,8 @@ function CreateSession() {
     )
   }
 
-  if (step === 'difficulty' && selectedGame) {
+  if (step === 'created' && code && selectedGame) {
     const game = GAMES.find((g) => g.id === selectedGame)
-    return (
-      <section aria-labelledby="diff-title" className="card">
-        <h2 id="diff-title">
-          <Icon name={game?.icon || 'gameDie'} size={32} /> {game?.title}
-        </h2>
-        <p>Select a difficulty level</p>
-        <div className="levels">
-          {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
-            <button
-              key={d}
-              type="button"
-              className={`level ${d}`}
-              disabled={loading}
-              onClick={() => void handleDifficultySelect(d)}
-            >
-              <span className="level-icon">
-                <Icon name={d === 'easy' ? 'wrappedGift' : d === 'medium' ? 'bell' : 'crown'} size={48} />
-              </span>
-              <span className="level-text">
-                <strong>{DIFFICULTY_CONFIG[d].label}</strong>
-                <span>{DIFFICULTY_CONFIG[d].description}</span>
-              </span>
-            </button>
-          ))}
-        </div>
-        <button type="button" onClick={() => setStep('game')} style={{ marginTop: '12px' }}>
-          Back
-        </button>
-      </section>
-    )
-  }
-
-  if (step === 'created' && code && selectedGame && selectedDifficulty) {
     const handleStartPlaying = () => {
       const playerState = {
         code,
@@ -112,7 +67,7 @@ function CreateSession() {
         playerId: `master-${Math.random().toString(36).substring(7)}`,
         name: 'Game Master',
         gameId: selectedGame,
-        difficulty: selectedDifficulty,
+        difficulty: 'easy',
       }
       navigate(`/session/${code}`, { state: playerState })
     }
@@ -123,6 +78,9 @@ function CreateSession() {
           <Icon name="glowingStar" size={56} />
         </div>
         <h2 id="created-title">Session Created!</h2>
+        <p style={{ textAlign: 'center', marginBottom: '8px' }}>
+          <strong>{game?.title}</strong>
+        </p>
         <p style={{ textAlign: 'center', marginBottom: '20px' }}>
           Share this code with participants so they can join your game.
         </p>
