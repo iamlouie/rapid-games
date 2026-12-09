@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
 import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState, advanceRound, endSession, getRoundLeaderboard } from '../../sessions'
@@ -142,7 +142,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       } catch {
         // Silently fail
       }
-    }, 500)
+    }, 1000)
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster, answerRevealed])
 
@@ -185,7 +185,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       } catch {
         // Silently fail
       }
-    }, 500)
+    }, 1000)
     return () => clearInterval(timer)
   }, [sessionState, isGameMaster, lastRoundNumber, timeLimit, onSessionEnded])
 
@@ -206,7 +206,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       } catch {
         // Silently fail
       }
-    }, 500)
+    }, 1000)
     return () => clearInterval(timer)
   }, [outcome, answerRevealed, isGameMaster, sessionState])
 
@@ -520,7 +520,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
               if (sessionState) {
                 try {
                   await endSession(sessionState.code)
-                  await goNext()
+                  onSessionEnded?.(true)
                 } catch (e) {
                   console.error('Failed to end session:', e)
                 }
@@ -589,6 +589,12 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [sessionEnded, setSessionEnded] = useState(false)
+  const navigate = useNavigate()
+
+  // The Game Master ending the session sends everyone, host included, back home.
+  useEffect(() => {
+    if (sessionEnded) navigate('/', { replace: true })
+  }, [sessionEnded, navigate])
 
   // Auto-start when joining via session
   useEffect(() => {
@@ -611,7 +617,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
       } catch {
         // Silently fail
       }
-    }, 500)
+    }, 1000)
     return () => clearInterval(timer)
   }, [sessionState, game, round])
 
@@ -710,27 +716,8 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
       )}
 
       {sessionEnded && (
-        <section aria-labelledby="ended" className="card" style={{ textAlign: 'center', background: '#fff3cd' }}>
-          <h2 id="ended">Session Ended</h2>
-          <p style={{ fontSize: '1.1rem', color: '#856404' }}>
-            The Game Master has ended the session.
-          </p>
-          <button 
-            type="button" 
-            onClick={() => window.location.href = '/'}
-            style={{
-              padding: '12px 24px',
-              fontSize: '1rem',
-              fontWeight: 'bold',
-              background: '#2196F3',
-              color: 'white',
-              border: 'none',
-              borderRadius: '6px',
-              cursor: 'pointer',
-            }}
-          >
-            Back to Home
-          </button>
+        <section className="card" style={{ textAlign: 'center' }}>
+          <p role="status">The session has ended. Returning home…</p>
         </section>
       )}
 

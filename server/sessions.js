@@ -1,3 +1,21 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+
+export const ROUND_SECONDS = 60
+// Network latency allowance for a guess sent just before the timer expires.
+const GUESS_GRACE_MS = 3000
+const MAX_CLUES = 3
+
+const freshGameState = () => ({
+  started: false,
+  startedAt: null,
+  currentRound: 0,
+  roundStartedAt: null,
+  clues: 1,
+  answerRevealed: null,
+  sessionEnded: false,
+  finished: false,
+})
+
 export class SessionStore {
   constructor() {
     this.sessions = new Map()
@@ -5,21 +23,55 @@ export class SessionStore {
     this.participants = new Map()
     this.gameStates = new Map()
     this.roundAnswers = new Map() // Track answers per session per round
+    this.roundResults = new Map() // sessionId -> round -> playerId -> { points, correct }
   }
 
   createSession(gameId, difficulty) {
     const code = this.generateCode()
     const sessionId = code.toLowerCase()
+    const hostToken = randomUUID()
     this.sessions.set(sessionId, {
       code,
       gameId,
       difficulty,
+      hostToken,
+      gameInstanceId: null,
       createdAt: Date.now(),
     })
     this.scores.set(sessionId, [])
     this.participants.set(sessionId, new Map())
-    this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
-    return { code, sessionId }
+    this.gameStates.set(sessionId, freshGameState())
+    return { code, sessionId, hostToken }
+  }
+
+  /** Constant-time check so the host token cannot be probed through timing. */
+  isHost(sessionId, token) {
+    const expected = this.sessions.get(sessionId)?.hostToken
+    if (!expected || typeof token !== 'string') return false
+    const a = Buffer.from(expected)
+    const b = Buffer.from(token)
+    return a.length === b.length && timingSafeEqual(a, b)
+  }
+
+  /** Attaches the single server-built game every player in the session plays. */
+  setGame(sessionId, game) {
+    const session = this.sessions.get(sessionId)
+    session.gameInstanceId = game.gameId
+    session.difficulty = game.difficulty
+    session.game = game
+  }
+
+  setDifficulty(sessionId, difficulty) {
+    this.sessions.get(sessionId).difficulty = difficulty
+  }
+
+  getParticipant(sessionId, playerId) {
+    return this.participants.get(sessionId)?.get(playerId) ?? null
+  }
+
+  /** Public identifier that cannot be used to act as the participant. */
+  publicId(sessionId, playerId) {
+    return createHash('sha256').update(`${sessionId}:${playerId}`).digest('hex').slice(0, 12)
   }
 
   generateCode() {
@@ -33,7 +85,7 @@ export class SessionStore {
     const sessionId = code.toLowerCase()
     if (!this.sessions.has(sessionId)) return null
     if (!name?.trim() || name.length > 100) return null
-    const playerId = Math.random().toString(36).substring(7)
+    const playerId = randomUUID()
     
     // Track participant
     if (!this.participants.has(sessionId)) {
@@ -48,16 +100,113 @@ export class SessionStore {
     return { sessionId, code, name, playerId }
   }
 
+  /** Begins (or restarts) the game from round 0 with clean round state. */
   startGame(sessionId) {
-    if (!this.gameStates.has(sessionId)) {
-      this.gameStates.set(sessionId, { started: false, startedAt: null })
-    }
-    this.gameStates.get(sessionId).started = true
-    this.gameStates.get(sessionId).startedAt = Date.now()
+    this.gameStates.set(sessionId, { ...freshGameState(), started: true, startedAt: Date.now() })
+    this.roundAnswers.delete(sessionId)
+    this.roundResults.delete(sessionId)
   }
 
   getGameState(sessionId) {
-    return this.gameStates.get(sessionId) || { started: false, startedAt: null }
+    return this.gameStates.get(sessionId) || freshGameState()
+  }
+
+  /** The clip starts the round clock; later calls in the same round are ignored. */
+  startRound(sessionId) {
+    const state = this.getGameState(sessionId)
+    if (!state.started || state.finished || state.sessionEnded) return state
+    if (state.roundStartedAt === null) state.roundStartedAt = Date.now()
+    return state
+  }
+
+  unlockClue(sessionId) {
+    const state = this.getGameState(sessionId)
+    state.clues = Math.min(MAX_CLUES, state.clues + 1)
+    return state
+  }
+
+  isRoundOver(sessionId) {
+    const state = this.getGameState(sessionId)
+    if (state.answerRevealed) return true
+    if (state.roundStartedAt === null) return false
+    if (Date.now() - state.roundStartedAt >= ROUND_SECONDS * 1000) return true
+    const { answered, total } = this.getAnswerCount(sessionId)
+    return total > 0 && answered >= total
+  }
+
+  /** Whether a guess may still be accepted from a player for the active round. */
+  canGuess(sessionId, playerId) {
+    const state = this.getGameState(sessionId)
+    if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
+    if (state.roundStartedAt === null) return 'Round has not started'
+    if (Date.now() - state.roundStartedAt > ROUND_SECONDS * 1000 + GUESS_GRACE_MS) return 'Time is up'
+    if (this.roundResults.get(sessionId)?.get(state.currentRound)?.has(playerId)) return 'Already answered'
+    return null
+  }
+
+  recordGuess(sessionId, playerId, name, correct, points) {
+    const { currentRound } = this.getGameState(sessionId)
+    if (!this.roundResults.has(sessionId)) this.roundResults.set(sessionId, new Map())
+    const rounds = this.roundResults.get(sessionId)
+    if (!rounds.has(currentRound)) rounds.set(currentRound, new Map())
+    rounds.get(currentRound).set(playerId, { points: correct ? points : 0, correct })
+    this.recordRoundAnswer(sessionId, playerId, name, true)
+  }
+
+  /** Per-player points for the active round plus running totals, best first. */
+  getStandings(sessionId) {
+    const state = this.getGameState(sessionId)
+    const rounds = this.roundResults.get(sessionId) ?? new Map()
+    const rows = this.getParticipants(sessionId).map((p) => {
+      let total = 0
+      let correct = 0
+      for (const results of rounds.values()) {
+        const r = results.get(p.playerId)
+        if (r) {
+          total += r.points
+          if (r.correct) correct += 1
+        }
+      }
+      const current = rounds.get(state.currentRound)?.get(p.playerId)
+      return {
+        id: this.publicId(sessionId, p.playerId),
+        name: p.name,
+        roundPoints: current?.points ?? 0,
+        roundCorrect: current?.correct ?? false,
+        answered: !!current,
+        total,
+        correct,
+      }
+    })
+    return rows.sort((a, b) => b.total - a.total || b.roundPoints - a.roundPoints || a.name.localeCompare(b.name))
+  }
+
+  /** Snapshot polled by clients; standings are withheld until the round has ended so nobody sees others' results early. */
+  getPublicState(sessionId, playerId) {
+    const state = this.getGameState(sessionId)
+    const session = this.sessions.get(sessionId)
+    const { answered, total } = this.getAnswerCount(sessionId)
+    const roundOver = this.isRoundOver(sessionId)
+    const standings = this.getStandings(sessionId)
+    const me = playerId ? standings.find((s) => s.id === this.publicId(sessionId, playerId)) : undefined
+    return {
+      started: state.started,
+      startedAt: state.startedAt,
+      currentRound: state.currentRound,
+      roundStartedAt: state.roundStartedAt,
+      clues: state.clues,
+      answerRevealed: state.answerRevealed,
+      sessionEnded: state.sessionEnded,
+      finished: state.finished,
+      difficulty: session?.difficulty,
+      roundSeconds: ROUND_SECONDS,
+      serverNow: Date.now(),
+      roundOver,
+      answered,
+      total,
+      me: me && { id: me.id, answered: me.answered, roundPoints: me.roundPoints, roundCorrect: me.roundCorrect, total: me.total },
+      standings: roundOver || state.finished ? standings : undefined,
+    }
   }
 
   getParticipants(sessionId) {
@@ -100,10 +249,7 @@ export class SessionStore {
   }
 
   revealAnswer(sessionId, answer) {
-    if (!this.gameStates.has(sessionId)) {
-      this.gameStates.set(sessionId, { started: false, startedAt: null })
-    }
-    this.gameStates.get(sessionId).answerRevealed = answer
+    this.getGameState(sessionId).answerRevealed = answer
   }
 
   getRoundLeaderboard(sessionId) {
@@ -156,21 +302,24 @@ export class SessionStore {
     this.roundAnswers.delete(sessionId)
   }
 
-  advanceRound(sessionId) {
-    if (!this.gameStates.has(sessionId)) {
-      this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
-    }
+  /** Moves to the next round; passing the round count marks the game finished instead of overrunning it. */
+  advanceRound(sessionId, totalRounds) {
+    if (!this.gameStates.has(sessionId)) this.gameStates.set(sessionId, freshGameState())
     const state = this.gameStates.get(sessionId)
-    state.currentRound += 1
+    if (totalRounds && state.currentRound + 1 >= totalRounds) {
+      state.finished = true
+    } else {
+      state.currentRound += 1
+    }
     state.answerRevealed = null
+    state.roundStartedAt = null
+    state.clues = 1
     this.resetRoundAnswers(sessionId)
     return state
   }
 
   endSession(sessionId) {
-    if (!this.gameStates.has(sessionId)) {
-      this.gameStates.set(sessionId, { started: false, startedAt: null, currentRound: 0 })
-    }
+    if (!this.gameStates.has(sessionId)) this.gameStates.set(sessionId, freshGameState())
     const state = this.gameStates.get(sessionId)
     state.sessionEnded = true
     return state

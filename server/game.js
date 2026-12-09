@@ -116,6 +116,21 @@ export class GameStore {
     return { correct: false }
   }
 
+  /** Stateless check used by sessions, where attempts are tracked per player instead of per round. */
+  check(gameId, index, guess, clues) {
+    const { game, round } = this.getRound(gameId, index)
+    if (!isCorrect(round.song, guess)) return { correct: false }
+    return { correct: true, title: round.song.title, points: scoreFor(game.difficulty, clues) }
+  }
+
+  title(gameId, index) {
+    return this.getRound(gameId, index).round.song.title
+  }
+
+  size(gameId) {
+    return this.getRound(gameId, 0).game.rounds.length
+  }
+
   giveUp(gameId, index) {
     const { round } = this.getRound(gameId, index)
     if (round.done) throw Object.assign(new Error('Round already finished'), { status: 409 })

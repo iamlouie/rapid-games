@@ -1,8 +1,8 @@
 import request from 'supertest'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.js'
 import { CATALOG } from './catalog.js'
-import { isCorrect, maskTitle, scoreFor } from './game.js'
+import { isCorrect, maskTitle, scoreFor, shuffle } from './game.js'
 
 const fakeResolver = async (q) => `https://audio-ssl.itunes.apple.com/${encodeURIComponent(q)}.m4a`
 
@@ -87,5 +87,88 @@ describe('API', () => {
     // One prior wrong guess (plus any wrong brute-force attempts) means at most 2 clues counted.
     expect(result.body.correct).toBe(true)
     expect(result.body.points).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('multiplayer sessions', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function setup(names = ['Ann', 'Bob']) {
+    const app = createApp({ resolvePreview: fakeResolver })
+    const { body: created } = await request(app).post('/api/sessions').send({ gameId: 'christmas-song', difficulty: 'easy' })
+    const { code, hostToken } = created
+    const host = (req) => req.set('X-Host-Token', hostToken)
+    const players = []
+    for (const name of names) {
+      const joined = await request(app).post(`/api/sessions/${code}/join`).send({ name })
+      players.push({ name, playerId: joined.body.playerId })
+    }
+    // A fixed shuffle makes the first round's song predictable for the test.
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const expected = shuffle(CATALOG.medium)[0]
+    await host(request(app).post(`/api/sessions/${code}/start`)).send({ difficulty: 'medium' })
+    vi.restoreAllMocks()
+    const guess = (p, text) => request(app).post(`/api/sessions/${code}/guess`).send({ playerId: p.playerId, guess: text })
+    return { app, code, host, players, expected, guess }
+  }
+
+  it('gives everyone the same game and scores a correct participant answer as correct', async () => {
+    const { app, code, host, players, expected, guess } = await setup()
+    const game = await request(app).get(`/api/sessions/${code}/game`)
+    expect(game.body.difficulty).toBe('medium')
+    for (const s of CATALOG.medium) expect(JSON.stringify(game.body)).not.toContain(s.title)
+
+    // The clock has not started until the host plays the clip.
+    expect((await guess(players[0], expected.title)).status).toBe(409)
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+
+    const right = await guess(players[0], expected.title.toUpperCase())
+    expect(right.body).toMatchObject({ correct: true, title: expected.title })
+    expect(right.body.points).toBe(scoreFor('medium', 1))
+    expect((await guess(players[0], expected.title)).status).toBe(409)
+
+    const early = await request(app).get(`/api/sessions/${code}/state`)
+    expect(early.body.standings).toBeUndefined()
+
+    const wrong = await guess(players[1], 'definitely not it')
+    expect(wrong.body).toEqual({ correct: false })
+
+    // Everyone answered, so the round ends and standings become visible.
+    const state = await request(app).get(`/api/sessions/${code}/state`).query({ playerId: players[0].playerId })
+    expect(state.body.roundOver).toBe(true)
+    expect(state.body.standings.map((s) => [s.name, s.roundPoints, s.total])).toEqual([
+      ['Ann', right.body.points, right.body.points],
+      ['Bob', 0, 0],
+    ])
+    expect(state.body.me).toMatchObject({ answered: true, roundCorrect: true })
+    expect(JSON.stringify(state.body)).not.toContain(players[0].playerId)
+  })
+
+  it('restricts host actions and rejects forged or outside players', async () => {
+    const { app, code, players, guess } = await setup(['Ann'])
+    const hostOnly = ['start', 'round-start', 'clue', 'next-round', 'end', 'reveal']
+    for (const action of hostOnly) {
+      expect((await request(app).post(`/api/sessions/${code}/${action}`)).status).toBe(403)
+      expect((await request(app).post(`/api/sessions/${code}/${action}`).set('X-Host-Token', 'nope')).status).toBe(403)
+    }
+    expect((await request(app).post(`/api/sessions/${code}/join`).send({ name: ' game master ' })).status).toBe(400)
+    expect((await guess({ playerId: 'forged' }, 'x')).status).toBe(403)
+    const list = await request(app).get(`/api/sessions/${code}/participants`)
+    expect(list.body[0].playerId).not.toBe(players[0].playerId)
+  })
+
+  it('blocks guesses after the host reveals and finishes after the last round', async () => {
+    const { app, code, host, players, guess } = await setup(['Ann'])
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+    const revealed = await host(request(app).post(`/api/sessions/${code}/reveal`)).send({ answer: 'spoofed' })
+    expect(revealed.body.answer).not.toBe('spoofed')
+    expect((await guess(players[0], revealed.body.answer)).status).toBe(409)
+
+    const rounds = (await request(app).get(`/api/sessions/${code}/game`)).body.rounds.length
+    let last
+    for (let i = 0; i < rounds; i++) last = await host(request(app).post(`/api/sessions/${code}/next-round`))
+    expect(last.body.finished).toBe(true)
+    const state = await request(app).get(`/api/sessions/${code}/state`)
+    expect(state.body).toMatchObject({ finished: true, currentRound: rounds - 1 })
   })
 })

@@ -1,6 +1,7 @@
 export type Difficulty = 'easy' | 'medium' | 'hard'
 
 export const MAX_CLUES = 3
+export const ROUND_SECONDS = 60
 /** Seconds of the preview unlocked at each clue level. */
 export const SNIPPET_SECONDS = [5, 15, 30] as const
 

@@ -1,3 +1,11 @@
+const HOST_TOKEN_PREFIX = 'host-token:'
+
+/** Host credential returned at session creation; kept per tab so Game Master calls can prove who they are. */
+const hostHeaders = (code: string): Record<string, string> => {
+  const token = sessionStorage.getItem(HOST_TOKEN_PREFIX + code.toUpperCase())
+  return token ? { 'X-Host-Token': token } : {}
+}
+
 export async function createSession(gameId: string, difficulty: string) {
   const res = await fetch('/api/sessions', {
     method: 'POST',
@@ -5,7 +13,14 @@ export async function createSession(gameId: string, difficulty: string) {
     body: JSON.stringify({ gameId, difficulty }),
   })
   if (!res.ok) throw new Error('Failed to create session')
-  return res.json()
+  const data = (await res.json()) as { code: string; sessionId: string; hostToken: string }
+  sessionStorage.setItem(HOST_TOKEN_PREFIX + data.code.toUpperCase(), data.hostToken)
+  return { code: data.code, sessionId: data.sessionId }
+}
+
+async function readError(res: Response, fallback: string): Promise<Error> {
+  const data = (await res.json().catch(() => ({}))) as { error?: string }
+  return new Error(data.error ?? fallback)
 }
 
 export async function joinSession(code: string, name: string) {
@@ -14,10 +29,7 @@ export async function joinSession(code: string, name: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
   })
-  if (!res.ok) {
-    const err = await res.json()
-    throw new Error(err.error || 'Failed to join session')
-  }
+  if (!res.ok) throw await readError(res, 'Failed to join session')
   return res.json()
 }
 
@@ -29,16 +41,97 @@ export async function getSessionParticipants(
   return res.json()
 }
 
-export async function startSessionGame(code: string) {
-  const res = await fetch(`/api/sessions/${code}/start`, { method: 'POST' })
-  if (!res.ok) throw new Error('Failed to start game')
+export async function startSessionGame(code: string, difficulty?: string) {
+  const res = await fetch(`/api/sessions/${code}/start`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...hostHeaders(code) },
+    body: JSON.stringify(difficulty ? { difficulty } : {}),
+  })
+  if (!res.ok) throw await readError(res, 'Failed to start game')
   return res.json()
 }
 
-export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null; answerRevealed?: string; currentRound?: number; sessionEnded?: boolean }> {
-  const res = await fetch(`/api/sessions/${code}/state`)
-  if (!res.ok) throw new Error('Failed to load game state')
+export interface Standing {
+  id: string
+  name: string
+  roundPoints: number
+  roundCorrect: boolean
+  answered: boolean
+  total: number
+  correct: number
+}
+
+export interface SessionGameState {
+  started: boolean
+  startedAt: number | null
+  answerRevealed?: string | null
+  currentRound?: number
+  sessionEnded?: boolean
+  finished?: boolean
+  difficulty?: string
+  roundStartedAt?: number | null
+  clues?: number
+  roundSeconds?: number
+  serverNow?: number
+  roundOver?: boolean
+  answered?: number
+  total?: number
+  me?: { id: string; answered: boolean; roundPoints: number; roundCorrect: boolean; total: number }
+  standings?: Standing[]
+}
+
+const STATE_CACHE_MS = 900
+const stateCache = new Map<string, { at: number; request: Promise<SessionGameState> }>()
+
+/**
+ * Concurrent callers (several components polling the same session) share one request; results are reused for
+ * under a second. Pass `fresh` to always hit the server.
+ */
+export function getSessionGameState(code: string, playerId?: string, fresh = false): Promise<SessionGameState> {
+  const key = `${code}:${playerId ?? ''}`
+  const cached = stateCache.get(key)
+  if (!fresh && cached && Date.now() - cached.at < STATE_CACHE_MS) return cached.request
+
+  const query = playerId ? `?playerId=${encodeURIComponent(playerId)}` : ''
+  const request = fetch(`/api/sessions/${code}/state${query}`).then((res) => {
+    if (!res.ok) throw new Error('Failed to load game state')
+    return res.json() as Promise<SessionGameState>
+  })
+  stateCache.set(key, { at: Date.now(), request })
+  // A failed request must not be served from the cache.
+  request.catch(() => {
+    if (stateCache.get(key)?.request === request) stateCache.delete(key)
+  })
+  return request
+}
+
+export async function getSessionGame<T>(code: string): Promise<T> {
+  const res = await fetch(`/api/sessions/${code}/game`)
+  if (!res.ok) throw await readError(res, 'Failed to load game')
   return res.json()
+}
+
+export type SessionGuessResult = { correct: false } | { correct: true; title: string; points: number }
+
+export async function submitSessionGuess(code: string, playerId: string, guess: string): Promise<SessionGuessResult> {
+  const res = await fetch(`/api/sessions/${code}/guess`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerId, guess }),
+  })
+  if (!res.ok) throw await readError(res, 'Failed to submit answer')
+  return res.json()
+}
+
+/** Starts the round clock; called by the Game Master when the clip is first played. */
+export async function startSessionRound(code: string) {
+  const res = await fetch(`/api/sessions/${code}/round-start`, { method: 'POST', headers: hostHeaders(code) })
+  if (!res.ok) throw await readError(res, 'Failed to start round')
+}
+
+export async function unlockSessionClue(code: string) {
+  const res = await fetch(`/api/sessions/${code}/clue`, { method: 'POST', headers: hostHeaders(code) })
+  if (!res.ok) throw await readError(res, 'Failed to unlock clue')
 }
 
 export async function saveSessionScore(
@@ -65,13 +158,13 @@ export async function getSessionLeaderboard(code: string): Promise<Array<{ name:
   return res.json()
 }
 
-export async function revealSessionAnswer(code: string, answer: string) {
+export async function revealSessionAnswer(code: string, answer?: string): Promise<{ revealed: boolean; answer: string }> {
   const res = await fetch(`/api/sessions/${code}/reveal`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ answer }),
+    headers: { 'Content-Type': 'application/json', ...hostHeaders(code) },
+    body: JSON.stringify(answer ? { answer } : {}),
   })
-  if (!res.ok) throw new Error('Failed to reveal answer')
+  if (!res.ok) throw await readError(res, 'Failed to reveal answer')
   return res.json()
 }
 
@@ -100,7 +193,7 @@ export async function getAnswerCount(code: string): Promise<{ answered: number; 
 export async function resetRoundAnswers(code: string) {
   const res = await fetch(`/api/sessions/${code}/reset-round`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...hostHeaders(code) },
     body: JSON.stringify({}),
   })
   if (!res.ok) throw new Error('Failed to reset round')
@@ -110,7 +203,7 @@ export async function resetRoundAnswers(code: string) {
 export async function advanceRound(code: string) {
   const res = await fetch(`/api/sessions/${code}/next-round`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...hostHeaders(code) },
     body: JSON.stringify({}),
   })
   if (!res.ok) throw new Error('Failed to advance round')
@@ -120,7 +213,7 @@ export async function advanceRound(code: string) {
 export async function endSession(code: string) {
   const res = await fetch(`/api/sessions/${code}/end`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...hostHeaders(code) },
     body: JSON.stringify({}),
   })
   if (!res.ok) throw new Error('Failed to end session')

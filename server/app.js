@@ -30,6 +30,18 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   const sessionStore = new SessionStore()
   const app = express()
 
+  // Behind a reverse proxy every request would otherwise share the proxy's IP and one rate-limit bucket.
+  const proxyHops = Number(process.env.TRUST_PROXY) || (process.env.RAILWAY_ENVIRONMENT ? 1 : 0)
+  if (proxyHops > 0) app.set('trust proxy', proxyHops)
+
+  /** Only the session creator holds the host token; it gates every Game Master action. */
+  const requireHost = (req, res, next) => {
+    const sessionId = req.params.code.toLowerCase()
+    if (!sessionStore.getSession(sessionId)) return res.status(404).json({ error: 'Session not found' })
+    if (!sessionStore.isHost(sessionId, req.get('x-host-token'))) return res.status(403).json({ error: 'Host only' })
+    next()
+  }
+
   app.disable('x-powered-by')
   app.use(
     helmet({
@@ -42,7 +54,22 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }),
   )
   app.use(express.json({ limit: '1kb' }))
-  app.use('/api', limiter(60_000, 120))
+
+  // Every client polls this once a second; it has its own generous limit so a classroom behind one IP isn't throttled.
+  app.get('/api/sessions/:code/state', limiter(60_000, 6000), (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : undefined
+      res.setHeader('Cache-Control', 'no-store')
+      res.json(sessionStore.getPublicState(sessionId, playerId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.use('/api', limiter(60_000, 300))
   app.post('/api/scramble/games', limiter(60_000, 20))
   app.use('/api/scramble', createScrambleRouter())
 
@@ -57,19 +84,21 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
         return res.status(400).json({ error: 'Invalid game' })
       }
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
-      const { code, sessionId } = sessionStore.createSession(gameId, difficulty)
-      res.status(201).json({ code, sessionId })
+      const { code, sessionId, hostToken } = sessionStore.createSession(gameId, difficulty)
+      res.status(201).json({ code, sessionId, hostToken })
     } catch (e) {
       next(e)
     }
   })
 
-  app.post('/api/sessions/:code/join', express.json({ limit: '1kb' }), limiter(60_000, 20), (req, res, next) => {
+  app.post('/api/sessions/:code/join', express.json({ limit: '1kb' }), limiter(60_000, 120), (req, res, next) => {
     try {
       const { name } = req.body ?? {}
       if (typeof name !== 'string' || !name.trim() || name.length > 100) {
         return res.status(400).json({ error: 'Invalid name' })
       }
+      // The client treats this name as the host role, so players may not take it.
+      if (name.trim().toLowerCase() === 'game master') return res.status(400).json({ error: 'Name is reserved' })
       const result = sessionStore.joinSession(req.params.code, name)
       if (!result) return res.status(404).json({ error: 'Session not found' })
       const session = sessionStore.getSession(result.sessionId)
@@ -101,17 +130,29 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
-      res.json(sessionStore.getParticipants(sessionId))
+      // playerId doubles as the player's credential, so only an opaque public id is exposed.
+      res.json(
+        sessionStore
+          .getParticipants(sessionId)
+          .map((p) => ({ playerId: sessionStore.publicId(sessionId, p.playerId), name: p.name, joinedAt: p.joinedAt })),
+      )
     } catch (e) {
       next(e)
     }
   })
 
-  app.post('/api/sessions/:code/start', (req, res, next) => {
+  app.post('/api/sessions/:code/start', requireHost, async (req, res, next) => {
     try {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
-      if (!session) return res.status(404).json({ error: 'Session not found' })
+      const { difficulty = session.difficulty } = req.body ?? {}
+      if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
+      if (session.gameId === 'christmas-song') {
+        // One shared game keeps every player's rounds and answers identical.
+        sessionStore.setGame(sessionId, await store.create(difficulty))
+      } else {
+        sessionStore.setDifficulty(sessionId, difficulty)
+      }
       sessionStore.startGame(sessionId)
       res.json({ started: true })
     } catch (e) {
@@ -119,12 +160,54 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
-  app.get('/api/sessions/:code/state', (req, res, next) => {
+  app.get('/api/sessions/:code/game', (req, res, next) => {
     try {
+      const session = sessionStore.getSession(req.params.code.toLowerCase())
+      if (!session?.game) return res.status(404).json({ error: 'Game not found' })
+      res.json(session.game)
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/round-start', requireHost, (req, res, next) => {
+    try {
+      sessionStore.startRound(req.params.code.toLowerCase())
+      res.json({ ok: true })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/clue', requireHost, (req, res, next) => {
+    try {
+      res.json({ clues: sessionStore.unlockClue(req.params.code.toLowerCase()).clues })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/guess', limiter(60_000, 60), (req, res, next) => {
+    try {
+      const { playerId, guess } = req.body ?? {}
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
-      res.json(sessionStore.getGameState(sessionId))
+      if (typeof guess !== 'string' || !guess.trim() || guess.length > GUESS_MAX_LENGTH) {
+        return res.status(400).json({ error: 'Invalid guess' })
+      }
+      // Identity comes from the server-side participant record, never from a client-supplied name.
+      const player = typeof playerId === 'string' ? sessionStore.getParticipant(sessionId, playerId) : null
+      if (!player) return res.status(403).json({ error: 'Not a participant' })
+      if (!session.gameInstanceId) return res.status(409).json({ error: 'Game has not started' })
+
+      const blocked = sessionStore.canGuess(sessionId, playerId)
+      if (blocked) return res.status(409).json({ error: blocked })
+
+      const state = sessionStore.getGameState(sessionId)
+      const result = store.check(session.gameInstanceId, state.currentRound, guess, state.clues)
+      sessionStore.recordGuess(sessionId, playerId, player.name, result.correct, result.points)
+      res.json(result)
     } catch (e) {
       next(e)
     }
@@ -143,10 +226,17 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
 
   app.post('/api/sessions/:code/reveal', express.json({ limit: '1kb' }), (req, res, next) => {
     try {
-      const { answer } = req.body ?? {}
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
+
+      let { answer } = req.body ?? {}
+      if (session.gameInstanceId) {
+        if (!sessionStore.isHost(sessionId, req.get('x-host-token'))) return res.status(403).json({ error: 'Host only' })
+        answer = store.title(session.gameInstanceId, sessionStore.getGameState(sessionId).currentRound)
+      } else if (typeof answer !== 'string' || !answer.trim() || answer.length > 100) {
+        return res.status(400).json({ error: 'Invalid answer' })
+      }
       sessionStore.revealAnswer(sessionId, answer)
       res.json({ revealed: true, answer })
     } catch (e) {
@@ -172,6 +262,9 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
       if (!playerId || !name) return res.status(400).json({ error: 'Missing playerId or name' })
+      if (typeof playerId !== 'string' || !sessionStore.getParticipant(sessionId, playerId)) {
+        return res.status(403).json({ error: 'Not a participant' })
+      }
       sessionStore.recordRoundAnswer(sessionId, playerId, name, answered !== false)
       res.json({ recorded: true })
     } catch (e) {
@@ -190,36 +283,30 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
-  app.post('/api/sessions/:code/reset-round', express.json({ limit: '1kb' }), (req, res, next) => {
+  app.post('/api/sessions/:code/reset-round', requireHost, express.json({ limit: '1kb' }), (req, res, next) => {
     try {
-      const sessionId = req.params.code.toLowerCase()
-      const session = sessionStore.getSession(sessionId)
-      if (!session) return res.status(404).json({ error: 'Session not found' })
-      sessionStore.resetRoundAnswers(sessionId)
+      sessionStore.resetRoundAnswers(req.params.code.toLowerCase())
       res.json({ reset: true })
     } catch (e) {
       next(e)
     }
   })
 
-  app.post('/api/sessions/:code/next-round', express.json({ limit: '1kb' }), (req, res, next) => {
+  app.post('/api/sessions/:code/next-round', requireHost, express.json({ limit: '1kb' }), (req, res, next) => {
     try {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
-      if (!session) return res.status(404).json({ error: 'Session not found' })
-      const state = sessionStore.advanceRound(sessionId)
-      res.json({ currentRound: state.currentRound })
+      const rounds = session.gameInstanceId ? store.size(session.gameInstanceId) : undefined
+      const state = sessionStore.advanceRound(sessionId, rounds)
+      res.json({ currentRound: state.currentRound, finished: state.finished })
     } catch (e) {
       next(e)
     }
   })
 
-  app.post('/api/sessions/:code/end', express.json({ limit: '1kb' }), (req, res, next) => {
+  app.post('/api/sessions/:code/end', requireHost, express.json({ limit: '1kb' }), (req, res, next) => {
     try {
-      const sessionId = req.params.code.toLowerCase()
-      const session = sessionStore.getSession(sessionId)
-      if (!session) return res.status(404).json({ error: 'Session not found' })
-      const state = sessionStore.endSession(sessionId)
+      const state = sessionStore.endSession(req.params.code.toLowerCase())
       res.json({ sessionEnded: state.sessionEnded })
     } catch (e) {
       next(e)

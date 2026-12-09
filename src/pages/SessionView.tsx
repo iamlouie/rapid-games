@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../Icon'
 import { getSessionParticipants, startSessionGame, getSessionGameState } from '../sessions'
+import { startPolling } from '../polling'
 import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
 
 interface SessionPlayerState {
@@ -27,7 +28,7 @@ function SessionView() {
   const [participants, setParticipants] = useState<Participant[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [gameStarted, setGameStarted] = useState(false)
+  const [starting, setStarting] = useState(false)
   const [changingDifficulty, setChangingDifficulty] = useState(false)
   const [selectedDifficulty, setSelectedDifficulty] = useState(playerState?.difficulty || 'easy')
 
@@ -38,55 +39,51 @@ function SessionView() {
   }
 
   const handleConfirmDifficulty = async () => {
-    if (playerState) {
-      const updatedPlayerState = {
-        ...playerState,
-        difficulty: selectedDifficulty,
-      }
-      setPlayerState(updatedPlayerState)
-      try {
-        await startSessionGame(code!)
-        await new Promise(r => setTimeout(r, 100))
-        navigate(`/games/${playerState.gameId}`, { state: updatedPlayerState })
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Failed to start game')
-      }
+    if (!playerState || starting) return
+    const updatedPlayerState = {
+      ...playerState,
+      difficulty: selectedDifficulty,
+    }
+    setPlayerState(updatedPlayerState)
+    setStarting(true)
+    setError('')
+    try {
+      await startSessionGame(code!, selectedDifficulty)
+      navigate(`/games/${playerState.gameId}`, { state: updatedPlayerState })
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to start game')
+    } finally {
+      setStarting(false)
     }
   }
 
   // Auto-redirect participants when game starts
   useEffect(() => {
     if (!code || !playerState || isGameMaster) return
-    
-    const checkGameStarted = async () => {
-      try {
-        const state = await getSessionGameState(code)
-        if (state.started && !gameStarted) {
-          setGameStarted(true)
-          navigate(`/games/${playerState.gameId}`, { state: playerState })
-        }
-      } catch (e) {
-        // Silently fail - will retry
-      }
-    }
-
-    const interval = setInterval(checkGameStarted, 300)
-    return () => clearInterval(interval)
-  }, [code, playerState, isGameMaster, gameStarted, navigate])
-
-  useEffect(() => {
-    if (!code) return
-    const interval = setInterval(() => {
-      getSessionParticipants(code)
-        .then((partList) => {
-          setParticipants(partList)
-        })
-        .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load session data'))
-        .finally(() => setLoading(false))
+    return startPolling(async () => {
+      const state = await getSessionGameState(code)
+      if (!state.started) return false
+      navigate(`/games/${playerState.gameId}`, {
+        state: { ...playerState, difficulty: state.difficulty ?? playerState.difficulty },
+      })
+      return true
     }, 1000)
+  }, [code, playerState, isGameMaster, navigate])
 
-    return () => clearInterval(interval)
-  }, [code])
+  // Only the Game Master sees the participant list, so only the Game Master fetches it.
+  useEffect(() => {
+    if (!code || !isGameMaster) return
+    return startPolling(async () => {
+      try {
+        setParticipants(await getSessionParticipants(code))
+        setError('')
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to load session data')
+      } finally {
+        setLoading(false)
+      }
+    }, 2000)
+  }, [code, isGameMaster])
 
   if (!playerState || !code) {
     return (
@@ -196,17 +193,18 @@ function SessionView() {
             <button
               type="button"
               onClick={handleConfirmDifficulty}
+              disabled={starting}
               style={{
                 padding: '10px 20px',
                 background: '#4CAF50',
                 color: 'white',
                 border: 'none',
                 borderRadius: '6px',
-                cursor: 'pointer',
+                cursor: starting ? 'wait' : 'pointer',
                 fontWeight: 'bold',
               }}
             >
-              Start Game
+              {starting ? 'Loading songs…' : 'Start Game'}
             </button>
             <button
               type="button"
