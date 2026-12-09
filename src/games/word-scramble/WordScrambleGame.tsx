@@ -314,7 +314,20 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             {isGameMaster && (
               <button
                 type="button"
-                onClick={() => setAnswerRevealed(!answerRevealed)}
+                onClick={async () => {
+                  if (!answerRevealed && !revealedWord) {
+                    // If revealing for first time, get the answer from skip
+                    try {
+                      const r = await apiSkip(gameId)
+                      setRevealedWord(r.word)
+                      setAnswerRevealed(true)
+                    } catch (e) {
+                      setError(errMsg(e))
+                    }
+                  } else {
+                    setAnswerRevealed(!answerRevealed)
+                  }
+                }}
                 style={{
                   padding: '8px 16px',
                   background: answerRevealed ? '#ff9800' : '#2196F3',

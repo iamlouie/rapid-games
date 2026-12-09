@@ -285,19 +285,6 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
     void submit(guess)
   }
 
-  const giveUp = async () => {
-    if (busy) return
-    setBusy(true)
-    try {
-      const { title } = await apiGiveUp(gameId, index)
-      setOutcome({ correct: false, points: 0, title })
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const limit = outcome ? SNIPPET_SECONDS[MAX_CLUES - 1] : SNIPPET_SECONDS[revealed - 1]
   const message = outcome
     ? outcome.correct
@@ -381,7 +368,20 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             {isGameMaster && (
               <button
                 type="button"
-                onClick={() => setAnswerRevealed(!answerRevealed)}
+                onClick={async () => {
+                  if (!answerRevealed && !revealedTitle) {
+                    // If revealing for first time, get the answer from giveUp
+                    try {
+                      const { title } = await apiGiveUp(gameId, index)
+                      setRevealedTitle(title)
+                      setAnswerRevealed(true)
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : 'Something went wrong')
+                    }
+                  } else {
+                    setAnswerRevealed(!answerRevealed)
+                  }
+                }}
                 style={{
                   padding: '8px 16px',
                   background: answerRevealed ? '#ff9800' : '#2196F3',
@@ -454,16 +454,11 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                 Unlock longer clip
               </button>
             )}
-            {isGameMaster && (
-              <button type="button" onClick={() => void giveUp()} disabled={busy}>
-                Give up
-              </button>
-            )}
           </div>
         </>
       )}
 
-      {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !outcome && (
+      {isGameMaster && answerRevealed && (
         <div style={{ marginBottom: '20px', textAlign: 'center' }}>
           <button 
             ref={nextRef} 
