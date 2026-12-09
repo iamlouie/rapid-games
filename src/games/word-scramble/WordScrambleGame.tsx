@@ -160,6 +160,11 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       } else {
         setWrong((w) => w + 1)
         setAnswer('')
+        setAnswerLocked(true)
+        // Record when participant answers (even if wrong)
+        if (!isGameMaster && sessionState?.playerId && sessionState?.name) {
+          await recordRoundAnswer(sessionState.code, sessionState.playerId, sessionState.name, true).catch(() => {})
+        }
       }
     } catch (e2) {
       setError(errMsg(e2))
@@ -340,12 +345,16 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             <button type="button" onClick={shuffleTiles}>
               <Icon name="shuffle" size={20} /> Shuffle
             </button>
-            <button type="button" onClick={() => void requestHint()} disabled={busy || hints.used >= hints.max}>
-              <Icon name="lightBulb" size={20} /> Hint ({hints.max - hints.used} left)
-            </button>
-            <button type="button" onClick={() => void skipRound(false)} disabled={busy}>
-              Skip
-            </button>
+            {isGameMaster && (
+              <button type="button" onClick={() => void requestHint()} disabled={busy || hints.used >= hints.max}>
+                <Icon name="lightBulb" size={20} /> Hint ({hints.max - hints.used} left)
+              </button>
+            )}
+            {isGameMaster && (
+              <button type="button" onClick={() => void skipRound(false)} disabled={busy}>
+                Skip
+              </button>
+            )}
           </div>
         </>
       )}

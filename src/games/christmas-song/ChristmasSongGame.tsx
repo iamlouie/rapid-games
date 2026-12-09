@@ -264,6 +264,8 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       } else {
         setWrong((w) => [...w, answer])
         setGuess('')
+        setAnswerLocked(true)
+        await recordAnswer()
         revealNext()
       }
     } catch (e) {
@@ -447,9 +449,11 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                 Unlock longer clip
               </button>
             )}
-            <button type="button" onClick={() => void giveUp()} disabled={busy}>
-              Give up
-            </button>
+            {isGameMaster && (
+              <button type="button" onClick={() => void giveUp()} disabled={busy}>
+                Give up
+              </button>
+            )}
           </div>
         </>
       )}
