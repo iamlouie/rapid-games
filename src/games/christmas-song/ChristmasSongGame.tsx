@@ -24,6 +24,8 @@ interface ChristmasSongGameProps {
     sessionId: string
     playerId: string
     name: string
+    gameId: string
+    difficulty: Difficulty
   }
 }
 
