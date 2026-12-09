@@ -2,6 +2,8 @@ export class SessionStore {
   constructor() {
     this.sessions = new Map()
     this.scores = new Map()
+    this.participants = new Map()
+    this.gameStates = new Map()
   }
 
   createSession(gameId, difficulty) {
@@ -14,6 +16,8 @@ export class SessionStore {
       createdAt: Date.now(),
     })
     this.scores.set(sessionId, [])
+    this.participants.set(sessionId, new Map())
+    this.gameStates.set(sessionId, { started: false, startedAt: null })
     return { code, sessionId }
   }
 
@@ -28,7 +32,38 @@ export class SessionStore {
     const sessionId = code.toLowerCase()
     if (!this.sessions.has(sessionId)) return null
     if (!name?.trim() || name.length > 100) return null
-    return { sessionId, code, name, playerId: Math.random().toString(36).substring(7) }
+    const playerId = Math.random().toString(36).substring(7)
+    
+    // Track participant
+    if (!this.participants.has(sessionId)) {
+      this.participants.set(sessionId, new Map())
+    }
+    this.participants.get(sessionId).set(playerId, {
+      playerId,
+      name: name.trim(),
+      joinedAt: Date.now(),
+    })
+    
+    return { sessionId, code, name, playerId }
+  }
+
+  startGame(sessionId) {
+    if (!this.gameStates.has(sessionId)) {
+      this.gameStates.set(sessionId, { started: false, startedAt: null })
+    }
+    this.gameStates.get(sessionId).started = true
+    this.gameStates.get(sessionId).startedAt = Date.now()
+  }
+
+  getGameState(sessionId) {
+    return this.gameStates.get(sessionId) || { started: false, startedAt: null }
+  }
+
+  getParticipants(sessionId) {
+    const participants = this.participants.get(sessionId)
+    if (!participants) return []
+    return Array.from(participants.values())
+      .sort((a, b) => a.joinedAt - b.joinedAt)
   }
 
   addScore(sessionId, playerId, name, game, score, maxScore, correct, total) {

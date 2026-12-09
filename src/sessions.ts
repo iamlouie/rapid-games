@@ -21,6 +21,26 @@ export async function joinSession(code: string, name: string) {
   return res.json()
 }
 
+export async function getSessionParticipants(
+  code: string,
+): Promise<Array<{ playerId: string; name: string; joinedAt: number }>> {
+  const res = await fetch(`/api/sessions/${code}/participants`)
+  if (!res.ok) throw new Error('Failed to load participants')
+  return res.json()
+}
+
+export async function startSessionGame(code: string) {
+  const res = await fetch(`/api/sessions/${code}/start`, { method: 'POST' })
+  if (!res.ok) throw new Error('Failed to start game')
+  return res.json()
+}
+
+export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null }> {
+  const res = await fetch(`/api/sessions/${code}/state`)
+  if (!res.ok) throw new Error('Failed to load game state')
+  return res.json()
+}
+
 export async function saveSessionScore(
   code: string,
   playerId: string,

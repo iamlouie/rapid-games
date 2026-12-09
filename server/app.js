@@ -96,6 +96,40 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
+  app.get('/api/sessions/:code/participants', (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      res.json(sessionStore.getParticipants(sessionId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/start', (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      sessionStore.startGame(sessionId)
+      res.json({ started: true })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.get('/api/sessions/:code/state', (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      res.json(sessionStore.getGameState(sessionId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
   app.get('/api/sessions/:code/leaderboard', (req, res, next) => {
     try {
       const sessionId = req.params.code.toLowerCase()

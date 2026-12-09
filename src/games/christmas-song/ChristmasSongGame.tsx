@@ -146,9 +146,10 @@ interface RoundProps {
   streak: number
   onFinish: (outcome: Outcome) => void
   isLast: boolean
+  isGameMaster?: boolean
 }
 
-function Round({ gameId, index, round, total, score, streak, onFinish, isLast }: RoundProps) {
+function Round({ gameId, index, round, total, score, streak, onFinish, isLast, isGameMaster }: RoundProps) {
   const [revealed, setRevealed] = useState(1)
   const [guess, setGuess] = useState('')
   const [wrong, setWrong] = useState<string[]>([])
@@ -294,7 +295,12 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast }:
             </form>
           )}
           <div className="actions">
-            <button type="button" onClick={revealNext} disabled={revealed >= MAX_CLUES}>
+            <button 
+              type="button" 
+              onClick={revealNext} 
+              disabled={revealed >= MAX_CLUES || !isGameMaster}
+              title={!isGameMaster ? 'Only Game Master can unlock clips' : ''}
+            >
               Unlock longer clip
             </button>
             <button type="button" onClick={() => void giveUp()} disabled={busy}>
@@ -305,7 +311,14 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast }:
       )}
 
       {outcome && (
-        <button ref={nextRef} type="button" className="primary" onClick={() => onFinish(outcome)}>
+        <button 
+          ref={nextRef} 
+          type="button" 
+          className="primary" 
+          onClick={() => onFinish(outcome)} 
+          disabled={!isGameMaster}
+          title={!isGameMaster ? 'Only Game Master can proceed to next song' : ''}
+        >
           {isLast ? 'See results' : 'Next song'}
         </button>
       )}
@@ -425,6 +438,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
           score={score}
           streak={streak}
           isLast={index + 1 >= total}
+          isGameMaster={sessionState?.name === 'Game Master'}
           onFinish={finishRound}
         />
       )}

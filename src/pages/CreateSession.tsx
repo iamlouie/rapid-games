@@ -8,6 +8,7 @@ import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
 function CreateSession() {
   const [step, setStep] = useState<'game' | 'difficulty' | 'created'>('game')
   const [selectedGame, setSelectedGame] = useState<string | null>(null)
+  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty | null>(null)
   const [code, setCode] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const navigate = useNavigate()
@@ -19,6 +20,7 @@ function CreateSession() {
 
   const handleDifficultySelect = async (difficulty: Difficulty) => {
     if (!selectedGame) return
+    setSelectedDifficulty(difficulty)
     setLoading(true)
     try {
       const { code: sessionCode } = await createSession(selectedGame, difficulty)
@@ -102,7 +104,19 @@ function CreateSession() {
     )
   }
 
-  if (step === 'created' && code) {
+  if (step === 'created' && code && selectedGame && selectedDifficulty) {
+    const handleStartPlaying = () => {
+      const playerState = {
+        code,
+        sessionId: code.toLowerCase(),
+        playerId: `master-${Math.random().toString(36).substring(7)}`,
+        name: 'Game Master',
+        gameId: selectedGame,
+        difficulty: selectedDifficulty,
+      }
+      navigate(`/session/${code}`, { state: playerState })
+    }
+
     return (
       <section aria-labelledby="created-title" className="card">
         <div style={{ textAlign: 'center', marginBottom: '16px' }}>
@@ -136,7 +150,7 @@ function CreateSession() {
         >
           Copy Code
         </button>
-        <button type="button" onClick={() => navigate(`/session/${code}`)} style={{ marginTop: '8px' }}>
+        <button type="button" onClick={handleStartPlaying} style={{ marginTop: '8px' }}>
           Start Playing
         </button>
       </section>

@@ -45,11 +45,12 @@ interface RoundProps {
   total: number
   timeLimit: number
   score: number
+  isGameMaster?: boolean
   onResolved: (o: Outcome) => void
   onNext: (o: Outcome) => Promise<void>
 }
 
-function Round({ gameId, round, total, timeLimit, score, onResolved, onNext }: RoundProps) {
+function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext }: RoundProps) {
   const [tiles, setTiles] = useState(() => [...round.letters].map((ch, id) => ({ id, ch })))
   const [answer, setAnswer] = useState('')
   const [hint, setHint] = useState(round.hint)
@@ -266,7 +267,14 @@ function Round({ gameId, round, total, timeLimit, score, onResolved, onNext }: R
       )}
 
       {solved && (
-        <button ref={nextRef} type="button" className="primary" disabled={busy} onClick={() => void goNext()}>
+        <button 
+          ref={nextRef} 
+          type="button" 
+          className="primary" 
+          disabled={busy || !isGameMaster}
+          onClick={() => void goNext()}
+          title={!isGameMaster ? 'Only Game Master can proceed to next word' : ''}
+        >
           {outcome.finished ? 'See results' : 'Next word'}
         </button>
       )}
@@ -379,6 +387,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
           total={game.total}
           timeLimit={game.timeLimit}
           score={score}
+          isGameMaster={sessionState?.name === 'Game Master'}
           onResolved={onResolved}
           onNext={onNext}
         />
