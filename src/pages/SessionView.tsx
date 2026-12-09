@@ -151,18 +151,20 @@ function SessionView() {
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={handleStartGame}
-          disabled={!isGameMaster}
-          title={isGameMaster ? 'Start the game' : 'Only Game Master can start'}
-          style={{
-            opacity: isGameMaster ? 1 : 0.5,
-            cursor: isGameMaster ? 'pointer' : 'not-allowed',
-          }}
-        >
-          {isGameMaster ? 'Start Game' : 'Waiting…'}
-        </button>
+        {!changingDifficulty && (
+          <button
+            type="button"
+            onClick={handleStartGame}
+            disabled={!isGameMaster}
+            title={isGameMaster ? 'Start the game' : 'Only Game Master can start'}
+            style={{
+              opacity: isGameMaster ? 1 : 0.5,
+              cursor: isGameMaster ? 'pointer' : 'not-allowed',
+            }}
+          >
+            {isGameMaster ? 'Start Game' : 'Waiting…'}
+          </button>
+        )}
       </header>
 
       {isGameMaster && changingDifficulty && (
