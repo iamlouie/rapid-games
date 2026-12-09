@@ -168,8 +168,8 @@ describe('multiplayer sessions', () => {
       await startRound()
       vi.setSystemTime(t0 + 2000)
       expect((await guess(ann, expected.title)).body.points).toBe(100)
-      // Halfway between the fastest answer and the deadline: 100 - 30 * 0.5.
-      vi.setSystemTime(t0 + 31000)
+      // Halfway between the fastest answer and the 30s deadline: 100 - 30 * 0.5.
+      vi.setSystemTime(t0 + 16000)
       expect((await guess(bob, expected.title)).body.points).toBe(85)
       expect(await totalOf(bob)).toBe(85)
 
@@ -228,10 +228,11 @@ describe('multiplayer sessions', () => {
       // Clue 2 band is 60 down to 40; the clock restarted at t0, so lateness is measured from the first answer.
       vi.setSystemTime(t0 + 2000)
       expect((await guess(players[0], expected.title)).body.points).toBe(60)
-      vi.setSystemTime(t0 + 31000)
+      vi.setSystemTime(t0 + 16000)
       expect((await guess(players[1], expected.title)).body.points).toBe(50)
-      vi.setSystemTime(t0 + 60000)
-      expect((await guess(players[2], expected.title)).body.points).toBe(40)
+      // Just before the 30s stage ends: 60 - 20 * 27/28, rounded.
+      vi.setSystemTime(t0 + 29000)
+      expect((await guess(players[2], expected.title)).body.points).toBe(41)
     } finally {
       vi.useRealTimers()
     }
@@ -285,16 +286,46 @@ describe('multiplayer sessions', () => {
       await host(request(app).post(`/api/sessions/${code}/round-start`))
       expect((await stateOf()).roundStartedAt).toBe(t0)
 
-      vi.setSystemTime(t0 + 40000)
+      vi.setSystemTime(t0 + 20000)
       await host(request(app).post(`/api/sessions/${code}/clue`))
-      expect((await stateOf()).roundStartedAt).toBe(t0 + 40000)
+      expect((await stateOf()).roundStartedAt).toBe(t0 + 20000)
 
       // Two seconds into the new clock this is the fastest answer, worth the top of the clue-3 band (30).
-      vi.setSystemTime(t0 + 42000)
+      vi.setSystemTime(t0 + 22000)
       expect((await guess(players[0], expected.title)).body.points).toBe(30)
-      // The fresh 60s window (plus grace) has passed.
-      vi.setSystemTime(t0 + 104000)
+      // The fresh 30s window (plus grace) has passed.
+      vi.setSystemTime(t0 + 54000)
       expect((await guess(players[1], expected.title)).status).toBe(409)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('unlocks each clue automatically every 30 seconds and ends the round after the last one', async () => {
+    const { app, code, host, players, expected, guess } = await setup(['Ann'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`)).body
+      await host(request(app).post(`/api/sessions/${code}/round-start`))
+
+      vi.setSystemTime(t0 + 29000)
+      expect(await stateOf()).toMatchObject({ clues: 1, roundOver: false })
+
+      vi.setSystemTime(t0 + 30000)
+      const stage2 = await stateOf()
+      expect(stage2).toMatchObject({ clues: 2, roundStartedAt: t0 + 30000, roundOver: false })
+      expect(stage2.hint).toBeUndefined()
+
+      vi.setSystemTime(t0 + 61000)
+      const stage3 = await stateOf()
+      expect(stage3).toMatchObject({ clues: 3, roundStartedAt: t0 + 60000, roundOver: false })
+      expect(stage3.hint).toBe(maskTitle(expected.title, true))
+
+      vi.setSystemTime(t0 + 90000)
+      expect((await stateOf()).roundOver).toBe(true)
+      vi.setSystemTime(t0 + 94000)
+      expect((await guess(players[0], expected.title)).status).toBe(409)
     } finally {
       vi.useRealTimers()
     }

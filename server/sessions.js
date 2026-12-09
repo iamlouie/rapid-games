@@ -1,6 +1,7 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 
-export const ROUND_SECONDS = 60
+// Seconds each clue stays active; the next clue unlocks automatically when it runs out.
+export const ROUND_SECONDS = 30
 // Network latency allowance for a guess sent just before the timer expires.
 const GUESS_GRACE_MS = 3000
 const MAX_CLUES = 3
@@ -131,7 +132,7 @@ export class SessionStore {
 
   /** Unlocking a longer clip gives players a fresh clock, and the speed bonus restarts for that clue level. */
   unlockClue(sessionId) {
-    const state = this.getGameState(sessionId)
+    const state = this.syncClock(sessionId)
     if (!state.started || state.finished || state.answerRevealed || state.clues >= MAX_CLUES) return state
     state.clues += 1
     if (state.roundStartedAt !== null) {
@@ -141,13 +142,34 @@ export class SessionStore {
     return state
   }
 
-  isRoundOver(sessionId) {
-    const state = this.getGameState(sessionId)
-    if (state.answerRevealed) return true
-    if (state.roundStartedAt === null) return false
-    if (Date.now() - state.roundStartedAt >= ROUND_SECONDS * 1000) return true
+  allAnswered(sessionId) {
     const { answered, total } = this.getAnswerCount(sessionId)
     return total > 0 && answered >= total
+  }
+
+  /**
+   * Each clue lasts ROUND_SECONDS. When that time runs out before the last clue, the next clue unlocks on its own
+   * and the clock restarts. Evaluated lazily whenever the round is read, so it needs no background timer.
+   */
+  syncClock(sessionId) {
+    const state = this.getGameState(sessionId)
+    if (!state.started || state.finished || state.answerRevealed || state.roundStartedAt === null) return state
+    if (this.allAnswered(sessionId)) return state
+    const stageMs = ROUND_SECONDS * 1000
+    while (state.clues < MAX_CLUES && Date.now() - state.roundStartedAt >= stageMs) {
+      state.clues += 1
+      state.roundStartedAt += stageMs
+      state.fastestMs = null
+    }
+    return state
+  }
+
+  isRoundOver(sessionId) {
+    const state = this.syncClock(sessionId)
+    if (state.answerRevealed) return true
+    if (state.roundStartedAt === null) return false
+    if (this.allAnswered(sessionId)) return true
+    return state.clues >= MAX_CLUES && Date.now() - state.roundStartedAt >= ROUND_SECONDS * 1000
   }
 
   /** Free-text rounds allow several tries; multiple-choice rounds (which carry a choices list) allow one. */
@@ -159,7 +181,7 @@ export class SessionStore {
 
   /** Whether a guess may still be accepted from a player for the active round. */
   canGuess(sessionId, playerId) {
-    const state = this.getGameState(sessionId)
+    const state = this.syncClock(sessionId)
     if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
     if (state.roundStartedAt === null) return 'Round has not started'
     if (Date.now() - state.roundStartedAt > ROUND_SECONDS * 1000 + GUESS_GRACE_MS) return 'Time is up'

@@ -208,6 +208,53 @@ function SnippetPlayer({ src, limit, onFirstPlay }: PlayerProps) {
   )
 }
 
+interface CluePanelProps {
+  clues: number
+  seconds: number
+  pointsRange: [number, number] | null
+  pattern: string | null
+  patternHasLetters: boolean
+}
+
+/** Highlighted clue card shared by the Game Master and players: clue step, clip length, points and title pattern. */
+function CluePanel({ clues, seconds, pointsRange, pattern, patternHasLetters }: CluePanelProps) {
+  return (
+    <section className="clue-panel" aria-label="Current clue">
+      <div className="clue-head">
+        <ol className="clue-steps" aria-label={`Clue ${clues} of ${MAX_CLUES}`}>
+          {Array.from({ length: MAX_CLUES }, (_, i) => i + 1).map((n) => (
+            <li key={n} className={`clue-step ${n <= clues ? 'on' : ''} ${n === clues ? 'current' : ''}`} aria-current={n === clues ? 'step' : undefined}>
+              {n}
+            </li>
+          ))}
+        </ol>
+        <p className="clue-title">
+          Clue {clues} of {MAX_CLUES}
+        </p>
+      </div>
+      <p className="clue-detail">
+        You can hear the first <strong>{seconds} seconds</strong>.
+        {pointsRange && (
+          <>
+            {' '}
+            Correct answers earn <strong>{pointsRange[0]}-{pointsRange[1]} points</strong>.
+          </>
+        )}
+      </p>
+      {pattern ? (
+        <div key={pattern} className="clue-pattern-box">
+          <span className="clue-pattern-label">{patternHasLetters ? 'Title pattern with first letters' : 'Title pattern'}</span>
+          <p className="clue-pattern" aria-label={pattern.replace(/_/g, 'blank')}>
+            {pattern}
+          </p>
+        </div>
+      ) : (
+        <p className="clue-locked">The title pattern unlocks with clue 2.</p>
+      )}
+    </section>
+  )
+}
+
 interface StandingsProps {
   rows: Standing[]
   meId?: string
@@ -309,20 +356,33 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const allAnswered = inSession && !!session && session.total !== undefined && session.total > 0 && session.answered === session.total
   const canAnswer = !isGameMaster && !busy && !mine && !roundOver && roundStartedAt !== null && timeLeft > 0
 
-  // Only needs a coarse tick; the countdown itself is derived from timestamps.
+  // Mirrors the latest solo state for the timer callback below, which must not close over stale values.
+  const soloRef = useRef({ startedAt: soloStartedAt, clues: soloClues, finished: outcome !== null })
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [])
+    soloRef.current = { startedAt: soloStartedAt, clues: soloClues, finished: outcome !== null }
+  })
 
-  // Solo play has no Game Master, so an expired round reveals the answer and moves on.
+  // Coarse tick; the countdown itself is derived from timestamps. In solo play there is no Game Master, so each
+  // expired clue unlocks the next one automatically and, after the last, the answer is revealed.
   useEffect(() => {
-    if (inSession || outcome || roundStartedAt === null || timeLeft > 0 || timedOut.current) return
-    timedOut.current = true
-    apiGiveUp(gameId, index)
-      .then(({ title }) => setOutcome({ correct: false, points: 0, title }))
-      .catch((e) => setError(e instanceof Error ? e.message : 'Something went wrong'))
-  }, [inSession, outcome, roundStartedAt, timeLeft, gameId, index])
+    const timer = setInterval(() => {
+      const t = Date.now()
+      setNow(t)
+      const solo = soloRef.current
+      if (inSession || solo.finished || solo.startedAt === null || t - solo.startedAt < ROUND_SECONDS * 1000) return
+      if (solo.clues < MAX_CLUES) {
+        soloRef.current = { ...solo, startedAt: t, clues: solo.clues + 1 }
+        setSoloClues((c) => Math.min(MAX_CLUES, c + 1))
+        setSoloStartedAt(t)
+      } else if (!timedOut.current) {
+        timedOut.current = true
+        apiGiveUp(gameId, index)
+          .then(({ title }) => setOutcome({ correct: false, points: 0, title }))
+          .catch((e) => setError(e instanceof Error ? e.message : 'Something went wrong'))
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [inSession, gameId, index])
 
   useEffect(() => {
     if (canAnswer) inputRef.current?.focus()
@@ -463,7 +523,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const limit = !inSession && outcome ? SNIPPET_SECONDS[MAX_CLUES - 1] : SNIPPET_SECONDS[clues - 1]
   // Clue 2 shows the title pattern; clue 3 adds the first letter, which only the server knows.
   const hintText = clues >= MAX_CLUES ? (inSession ? (session?.hint ?? round.hint) : (soloHint ?? round.hint)) : round.hint
-  const showHint = clues >= 2 && !roundOver && !!hintText
+  const showHint = clues >= 2 && !!hintText
 
   let message = error
   if (!message) {
@@ -525,21 +585,13 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
           {waitingForClip ? '🎵 Waiting for the Game Master to play the clip…' : '🎵 Listening to the song…'}
         </p>
       )}
-      <p className="clue-info">
-        Clue {clues} of {MAX_CLUES}: you can hear the first {SNIPPET_SECONDS[clues - 1]} seconds.
-        {inSession && session?.maxPoints !== undefined && (
-          <>
-            {' '}
-            Correct answers now earn {session.minPoints}-{session.maxPoints} points.
-          </>
-        )}
-        {showHint && (
-          <>
-            {' '}
-            Title pattern: <span className="mask">{hintText}</span>
-          </>
-        )}
-      </p>
+      <CluePanel
+        clues={clues}
+        seconds={SNIPPET_SECONDS[clues - 1]}
+        pointsRange={inSession && session?.maxPoints !== undefined ? [session.minPoints ?? 0, session.maxPoints] : null}
+        pattern={showHint ? hintText : null}
+        patternHasLetters={clues >= MAX_CLUES}
+      />
 
       {mine?.correct && <Confetti />}
 
@@ -559,7 +611,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
         ) : roundOver && inSession ? (
           <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#2e7d32' }}>✓ Round over</div>
         ) : (
-          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: timeLeft <= 10 ? '#d32f2f' : '#333' }}>⏱️ Time: {timeLeft}s</div>
+          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: timeLeft <= 10 ? '#c62828' : '#1b1b1b' }}>
+            ⏱️ {clues < MAX_CLUES ? `Next clue in ${timeLeft}s` : `Time left: ${timeLeft}s`}
+          </div>
         )}
         {isGameMaster && (
           <div style={{ fontSize: '1rem', fontWeight: 'bold', color: '#666' }}>
