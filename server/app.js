@@ -141,6 +141,30 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
+  app.post('/api/sessions/:code/reveal', express.json({ limit: '1kb' }), (req, res, next) => {
+    try {
+      const { answer } = req.body ?? {}
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      sessionStore.revealAnswer(sessionId, answer)
+      res.json({ revealed: true, answer })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.get('/api/sessions/:code/round-leaderboard', (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      res.json(sessionStore.getRoundLeaderboard(sessionId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
   app.post('/api/scores', express.json({ limit: '1kb' }), (req, res, next) => {
     try {
       const { name, game, score, maxScore, correct, total } = req.body ?? {}

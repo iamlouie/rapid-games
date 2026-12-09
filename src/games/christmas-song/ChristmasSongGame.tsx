@@ -13,7 +13,7 @@ import {
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore } from '../../sessions'
+import { saveSessionScore, revealSessionAnswer, getSessionGameState, getRoundLeaderboard } from '../../sessions'
 
 type Outcome = { correct: boolean; points: number; title: string }
 
@@ -149,17 +149,75 @@ interface RoundProps {
   onFinish: (outcome: Outcome) => void
   isLast: boolean
   isGameMaster?: boolean
+  sessionState?: {
+    code: string
+    sessionId: string
+    playerId: string
+    name: string
+    gameId: string
+    difficulty: string
+  }
 }
 
-function Round({ gameId, index, round, total, score, streak, onFinish, isLast, isGameMaster }: RoundProps) {
+function Round({ gameId, index, round, total, score, streak, onFinish, isLast, isGameMaster, sessionState }: RoundProps) {
   const [revealed, setRevealed] = useState(1)
   const [guess, setGuess] = useState('')
   const [wrong, setWrong] = useState<string[]>([])
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [answerLocked, setAnswerLocked] = useState(false)
+  const [timeLeft, setTimeLeft] = useState(60)
+  const [answerRevealed, setAnswerRevealed] = useState(false)
+  const [leaderboard, setLeaderboard] = useState<any[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
+
+  // Timer countdown
+  useEffect(() => {
+    if (outcome || timeLeft <= 0) return
+    const timer = setInterval(() => {
+      setTimeLeft((t) => Math.max(0, t - 1))
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [outcome, timeLeft])
+
+  // Auto-lock when time runs out
+  useEffect(() => {
+    if (timeLeft === 0 && !answerLocked && !isGameMaster) {
+      setAnswerLocked(true)
+    }
+  }, [timeLeft, answerLocked, isGameMaster])
+
+  // Sync reveal answer to backend when Game Master reveals
+  useEffect(() => {
+    if (answerRevealed && sessionState && isGameMaster) {
+      void revealSessionAnswer(sessionState.code, 'revealed')
+    }
+  }, [answerRevealed, sessionState, isGameMaster])
+
+  // Poll for revealed answer from Game Master (participants)
+  useEffect(() => {
+    if (!sessionState || isGameMaster || answerRevealed) return
+    const timer = setInterval(async () => {
+      try {
+        const state = await getSessionGameState(sessionState.code)
+        if (state.answerRevealed) {
+          setAnswerRevealed(true)
+        }
+      } catch {
+        // Silently fail
+      }
+    }, 500)
+    return () => clearInterval(timer)
+  }, [sessionState, isGameMaster, answerRevealed])
+
+  // Load round leaderboard when outcome occurs
+  useEffect(() => {
+    if (outcome && sessionState) {
+      void getRoundLeaderboard(sessionState.code).then(setLeaderboard).catch(() => {})
+    }
+  }, [outcome, sessionState])
 
   useEffect(() => {
     if (outcome) nextRef.current?.focus()
@@ -169,13 +227,14 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   const revealNext = () => setRevealed((r) => Math.min(MAX_CLUES, r + 1))
 
   const submit = async (answer: string) => {
-    if (outcome || busy || !answer.trim()) return
+    if (outcome || busy || !answer.trim() || answerLocked || timeLeft === 0) return
     setBusy(true)
     setError('')
     try {
       const result = await submitGuess(gameId, index, answer, revealed)
       if (result.correct) {
         setOutcome({ correct: true, points: result.points, title: result.title })
+        setAnswerLocked(true)
       } else {
         setWrong((w) => [...w, answer])
         setGuess('')
@@ -271,6 +330,45 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
 
       {!outcome && (
         <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: timeLeft <= 10 ? '#d32f2f' : '#333' }}>
+              ⏱️ Time: {timeLeft}s
+            </div>
+            {isGameMaster && (
+              <button
+                type="button"
+                onClick={() => setAnswerRevealed(!answerRevealed)}
+                style={{
+                  padding: '8px 16px',
+                  background: answerRevealed ? '#ff9800' : '#2196F3',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold',
+                }}
+              >
+                {answerRevealed ? '✓ Answer Revealed' : 'Reveal Answer'}
+              </button>
+            )}
+          </div>
+
+          {answerRevealed && (
+            <div style={{
+              padding: '12px 16px',
+              background: '#e8f5e9',
+              border: '2px solid #4caf50',
+              borderRadius: '8px',
+              marginBottom: '16px',
+              textAlign: 'center',
+              fontSize: '1.1rem',
+              fontWeight: 'bold',
+              color: '#2e7d32',
+            }}>
+              Answer revealed by Game Master
+            </div>
+          )}
+
           {round.choices ? (
             <div className="choices" role="group" aria-label="Answer choices">
               {round.choices.map((c) => (
@@ -278,7 +376,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                   key={c}
                   type="button"
                   className="choice"
-                  disabled={busy || wrong.includes(c)}
+                  disabled={busy || wrong.includes(c) || answerLocked || timeLeft === 0}
                   onClick={() => void submit(c)}
                 >
                   {c}
@@ -295,9 +393,10 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
                 onChange={(e) => setGuess(e.target.value)}
                 autoComplete="off"
                 maxLength={80}
+                disabled={answerLocked || timeLeft === 0}
               />
-              <button type="submit" className="primary" disabled={busy}>
-                Guess
+              <button type="submit" className="primary" disabled={busy || answerLocked || timeLeft === 0}>
+                {answerLocked ? '✓ Answer Locked' : 'Guess'}
               </button>
             </form>
           )}
@@ -318,16 +417,54 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       )}
 
       {outcome && (
-        <button 
-          ref={nextRef} 
-          type="button" 
-          className="primary" 
-          onClick={() => onFinish(outcome)} 
-          disabled={!isGameMaster}
-          title={!isGameMaster ? 'Only Game Master can proceed to next song' : ''}
-        >
-          {isLast ? 'See results' : 'Next song'}
-        </button>
+        <>
+          <div style={{ marginBottom: '20px', textAlign: 'center' }}>
+            <button 
+              ref={nextRef} 
+              type="button" 
+              className="primary" 
+              onClick={() => onFinish(outcome)} 
+              disabled={!isGameMaster}
+              title={!isGameMaster ? 'Only Game Master can proceed to next song' : ''}
+            >
+              {isLast ? 'See results' : 'Next song'}
+            </button>
+          </div>
+
+          {sessionState && leaderboard.length > 0 && (
+            <section style={{
+              background: '#f9f9f9',
+              border: '2px solid #9db8f0',
+              borderRadius: '12px',
+              padding: '16px',
+              marginTop: '16px',
+            }}>
+              <h3 style={{ marginTop: 0, marginBottom: '12px', textAlign: 'center' }}>
+                <Icon name="trophy" size={24} /> Round Scores
+              </h3>
+              <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {leaderboard.map((player, idx) => (
+                  <li
+                    key={player.name}
+                    style={{
+                      padding: '12px 16px',
+                      background: idx === 0 ? '#fff9e6' : '#fff',
+                      border: `1px solid ${idx === 0 ? '#ffc107' : '#ddd'}`,
+                      borderRadius: '8px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontWeight: idx === 0 ? 'bold' : 'normal',
+                    }}
+                  >
+                    <span>#{idx + 1} {player.name}</span>
+                    <span style={{ color: '#4caf50', fontWeight: 'bold' }}>+{player.score} pts</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
+        </>
       )}
     </section>
   )
@@ -459,6 +596,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
           streak={streak}
           isLast={index + 1 >= total}
           isGameMaster={sessionState?.name === 'Game Master'}
+          sessionState={sessionState}
           onFinish={finishRound}
         />
       )}

@@ -35,7 +35,7 @@ export async function startSessionGame(code: string) {
   return res.json()
 }
 
-export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null }> {
+export async function getSessionGameState(code: string): Promise<{ started: boolean; startedAt: number | null; answerRevealed?: string }> {
   const res = await fetch(`/api/sessions/${code}/state`)
   if (!res.ok) throw new Error('Failed to load game state')
   return res.json()
@@ -62,5 +62,21 @@ export async function saveSessionScore(
 export async function getSessionLeaderboard(code: string): Promise<Array<{ name: string; score: number; plays: number }>> {
   const res = await fetch(`/api/sessions/${code}/leaderboard`)
   if (!res.ok) throw new Error('Failed to load leaderboard')
+  return res.json()
+}
+
+export async function revealSessionAnswer(code: string, answer: string) {
+  const res = await fetch(`/api/sessions/${code}/reveal`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ answer }),
+  })
+  if (!res.ok) throw new Error('Failed to reveal answer')
+  return res.json()
+}
+
+export async function getRoundLeaderboard(code: string): Promise<Array<{ name: string; score: number; maxScore: number; correct: number; total: number }>> {
+  const res = await fetch(`/api/sessions/${code}/round-leaderboard`)
+  if (!res.ok) throw new Error('Failed to load round leaderboard')
   return res.json()
 }

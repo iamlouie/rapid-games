@@ -62,6 +62,8 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [remaining, setRemaining] = useState(timeLimit)
+  const [answerLocked, setAnswerLocked] = useState(false)
+  const [answerRevealed, setAnswerRevealed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const timeUpRef = useRef<() => void>(() => {})
@@ -97,6 +99,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       setRemaining(left)
       if (left <= 0) {
         clearInterval(id)
+        setAnswerLocked(true)
         timeUpRef.current()
       }
     }, 250)
@@ -119,13 +122,14 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (busy || solved || answer.length === 0) return
+    if (busy || solved || answer.length === 0 || answerLocked || remaining === 0) return
     setBusy(true)
     setError('')
     try {
       const r = await apiGuess(gameId, answer)
       if (r.correct) {
         resolve({ correct: true, word: r.word, points: r.points, timeUp: false, finished: r.finished, score: r.score, correctCount: r.correctCount })
+        setAnswerLocked(true)
       } else {
         setWrong((w) => w + 1)
         setAnswer('')
@@ -232,6 +236,45 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
 
       {!solved && (
         <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: remaining <= 10 ? '#d32f2f' : '#333' }}>
+              ⏱️ Time: {remaining}s
+            </div>
+            {isGameMaster && (
+              <button
+                type="button"
+                onClick={() => setAnswerRevealed(!answerRevealed)}
+                style={{
+                  padding: '8px 16px',
+                  background: answerRevealed ? '#ff9800' : '#2196F3',
+                  color: 'white',
+                  border: 'none',
+                  borderRadius: '6px',
+                  cursor: 'pointer',
+                  fontWeight: 'bold',
+                }}
+              >
+                {answerRevealed ? '✓ Answer Revealed' : 'Reveal Answer'}
+              </button>
+            )}
+          </div>
+
+          {answerRevealed && (
+            <div style={{
+              padding: '12px 16px',
+              background: '#e8f5e9',
+              border: '2px solid #4caf50',
+              borderRadius: '8px',
+              marginBottom: '16px',
+              textAlign: 'center',
+              fontSize: '1.1rem',
+              fontWeight: 'bold',
+              color: '#2e7d32',
+            }}>
+              Answer revealed by Game Master
+            </div>
+          )}
+
           <form onSubmit={(e) => void submit(e)} className="guess-form">
             <label htmlFor="answer">Your answer</label>
             <input
@@ -243,9 +286,10 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
               autoCapitalize="characters"
               spellCheck={false}
               maxLength={round.letters.length}
+              disabled={answerLocked || remaining === 0}
             />
-            <button type="submit" className="primary" disabled={busy || answer.length === 0}>
-              Check
+            <button type="submit" className="primary" disabled={busy || answer.length === 0 || answerLocked || remaining === 0}>
+              {answerLocked ? '✓ Answer Locked' : 'Check'}
             </button>
           </form>
           <div className="actions">

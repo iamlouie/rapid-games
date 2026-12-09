@@ -98,6 +98,29 @@ export class SessionStore {
       .slice(0, limit)
   }
 
+  revealAnswer(sessionId, answer) {
+    if (!this.gameStates.has(sessionId)) {
+      this.gameStates.set(sessionId, { started: false, startedAt: null })
+    }
+    this.gameStates.get(sessionId).answerRevealed = answer
+  }
+
+  getRoundLeaderboard(sessionId) {
+    // Get scores from current round (most recent scores from each player)
+    const scores = this.scores.get(sessionId) || []
+    const latestByPlayer = new Map()
+    
+    for (const s of scores) {
+      const key = s.name
+      if (!latestByPlayer.has(key) || s.timestamp > latestByPlayer.get(key).timestamp) {
+        latestByPlayer.set(key, s)
+      }
+    }
+    
+    return Array.from(latestByPlayer.values())
+      .sort((a, b) => b.score - a.score)
+  }
+
   getSession(sessionId) {
     return this.sessions.get(sessionId)
   }
