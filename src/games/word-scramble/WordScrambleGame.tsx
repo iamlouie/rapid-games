@@ -291,6 +291,13 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
 
+  // Auto-start when joining via session
+  useEffect(() => {
+    if (sessionState && sessionState.difficulty && !game) {
+      void start(sessionState.difficulty as Difficulty)
+    }
+  }, [sessionState, game])
+
   const start = async (d: Difficulty) => {
     setLoading(true)
     setLoadError('')

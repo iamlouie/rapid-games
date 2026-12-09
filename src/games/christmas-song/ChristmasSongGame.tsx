@@ -337,6 +337,13 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
   const [finished, setFinished] = useState(false)
   const [streak, setStreak] = useState(0)
 
+  // Auto-start when joining via session
+  useEffect(() => {
+    if (sessionState && sessionState.difficulty && !game) {
+      void start(sessionState.difficulty as Difficulty)
+    }
+  }, [sessionState])
+
   const start = async (d: Difficulty) => {
     setLoading(true)
     setLoadError('')
