@@ -4,6 +4,7 @@ export class SessionStore {
     this.scores = new Map()
     this.participants = new Map()
     this.gameStates = new Map()
+    this.roundAnswers = new Map() // Track answers per session per round
   }
 
   createSession(gameId, difficulty) {
@@ -119,6 +120,40 @@ export class SessionStore {
     
     return Array.from(latestByPlayer.values())
       .sort((a, b) => b.score - a.score)
+  }
+
+  recordRoundAnswer(sessionId, playerId, name, answered = true) {
+    if (!this.roundAnswers.has(sessionId)) {
+      this.roundAnswers.set(sessionId, new Map())
+    }
+    this.roundAnswers.get(sessionId).set(playerId, {
+      playerId,
+      name: name.trim(),
+      answered,
+      answeredAt: Date.now(),
+    })
+  }
+
+  getRoundAnswers(sessionId) {
+    const answers = this.roundAnswers.get(sessionId) || new Map()
+    return Array.from(answers.values()).map(a => ({
+      playerId: a.playerId,
+      name: a.name,
+      answered: a.answered,
+      answeredAt: a.answeredAt,
+    }))
+  }
+
+  getAnswerCount(sessionId) {
+    const answers = this.roundAnswers.get(sessionId) || new Map()
+    const participants = this.participants.get(sessionId) || new Map()
+    const answered = Array.from(answers.values()).filter(a => a.answered).length
+    const total = participants.size
+    return { answered, total }
+  }
+
+  resetRoundAnswers(sessionId) {
+    this.roundAnswers.delete(sessionId)
   }
 
   getSession(sessionId) {

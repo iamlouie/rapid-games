@@ -80,3 +80,30 @@ export async function getRoundLeaderboard(code: string): Promise<Array<{ name: s
   if (!res.ok) throw new Error('Failed to load round leaderboard')
   return res.json()
 }
+
+export async function recordRoundAnswer(code: string, playerId: string, name: string, answered: boolean = true) {
+  const res = await fetch(`/api/sessions/${code}/answer`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ playerId, name, answered }),
+  })
+  if (!res.ok) throw new Error('Failed to record answer')
+  return res.json()
+}
+
+export async function getAnswerCount(code: string): Promise<{ answered: number; total: number }> {
+  const res = await fetch(`/api/sessions/${code}/answer-count`)
+  if (!res.ok) throw new Error('Failed to get answer count')
+  return res.json()
+}
+
+export async function resetRoundAnswers(code: string) {
+  const res = await fetch(`/api/sessions/${code}/reset-round`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  })
+  if (!res.ok) throw new Error('Failed to reset round')
+  return res.json()
+}
+

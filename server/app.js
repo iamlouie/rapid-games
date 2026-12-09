@@ -165,6 +165,43 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
+  app.post('/api/sessions/:code/answer', express.json({ limit: '1kb' }), (req, res, next) => {
+    try {
+      const { playerId, name, answered } = req.body ?? {}
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      if (!playerId || !name) return res.status(400).json({ error: 'Missing playerId or name' })
+      sessionStore.recordRoundAnswer(sessionId, playerId, name, answered !== false)
+      res.json({ recorded: true })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.get('/api/sessions/:code/answer-count', (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      res.json(sessionStore.getAnswerCount(sessionId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/reset-round', express.json({ limit: '1kb' }), (req, res, next) => {
+    try {
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      sessionStore.resetRoundAnswers(sessionId)
+      res.json({ reset: true })
+    } catch (e) {
+      next(e)
+    }
+  })
+
   app.post('/api/scores', express.json({ limit: '1kb' }), (req, res, next) => {
     try {
       const { name, game, score, maxScore, correct, total } = req.body ?? {}

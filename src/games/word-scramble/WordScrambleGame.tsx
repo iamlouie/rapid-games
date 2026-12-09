@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore } from '../../sessions'
+import { saveSessionScore, recordRoundAnswer, getAnswerCount } from '../../sessions'
 import {
   DIFFICULTY_CONFIG,
   createGame,
@@ -50,14 +50,23 @@ interface RoundProps {
   isGameMaster?: boolean
   onResolved: (o: Outcome) => void
   onNext: (o: Outcome) => Promise<void>
+  sessionState?: {
+    code: string
+    sessionId: string
+    playerId: string
+    name: string
+    gameId: string
+    difficulty: string
+  }
 }
 
-function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext }: RoundProps) {
+function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext, sessionState }: RoundProps) {
   const [tiles, setTiles] = useState(() => [...round.letters].map((ch, id) => ({ id, ch })))
   const [answer, setAnswer] = useState('')
   const [hint, setHint] = useState(round.hint)
   const [hints, setHints] = useState({ used: 0, max: 3 })
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [answerCount, setAnswerCount] = useState({ answered: 0, total: 0 })
   const [wrong, setWrong] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -106,6 +115,20 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
     return () => clearInterval(id)
   }, [solved, timeLimit])
 
+  // Poll answer count for Game Master
+  useEffect(() => {
+    if (!sessionState || isGameMaster === false || !sessionState.name) return
+    const timer = setInterval(async () => {
+      try {
+        const count = await getAnswerCount(sessionState.code)
+        setAnswerCount(count)
+      } catch {
+        // Silently fail
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [sessionState, isGameMaster])
+
   useEffect(() => {
     if (solved) nextRef.current?.focus()
     else inputRef.current?.focus()
@@ -130,6 +153,10 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       if (r.correct) {
         resolve({ correct: true, word: r.word, points: r.points, timeUp: false, finished: r.finished, score: r.score, correctCount: r.correctCount })
         setAnswerLocked(true)
+        // Record when participant answers
+        if (!isGameMaster && sessionState?.playerId && sessionState?.name) {
+          await recordRoundAnswer(sessionState.code, sessionState.playerId, sessionState.name, true).catch(() => {})
+        }
       } else {
         setWrong((w) => w + 1)
         setAnswer('')
@@ -236,10 +263,21 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
 
       {!solved && (
         <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-            <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: remaining <= 10 ? '#d32f2f' : '#333' }}>
-              ⏱️ Time: {remaining}s
-            </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+            {answerCount.total === 0 || answerCount.answered < answerCount.total ? (
+              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: remaining <= 10 ? '#d32f2f' : '#333' }}>
+                ⏱️ Time: {remaining}s
+              </div>
+            ) : (
+              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#4caf50' }}>
+                ✓ All answered
+              </div>
+            )}
+            {isGameMaster && (
+              <div style={{ fontSize: '1rem', fontWeight: 'bold', color: '#666' }}>
+                👥 Answered: {answerCount.answered}/{answerCount.total}
+              </div>
+            )}
             {isGameMaster && (
               <button
                 type="button"
@@ -313,16 +351,38 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       )}
 
       {solved && (
-        <button 
-          ref={nextRef} 
-          type="button" 
-          className="primary" 
-          disabled={busy || !isGameMaster}
-          onClick={() => void goNext()}
-          title={!isGameMaster ? 'Only Game Master can proceed to next word' : ''}
-        >
-          {outcome.finished ? 'See results' : 'Next word'}
-        </button>
+        <>
+          {isGameMaster && (
+            <button 
+              ref={nextRef} 
+              type="button" 
+              className="primary" 
+              disabled={busy}
+              onClick={() => void goNext()}
+              style={{
+                padding: '12px 24px',
+                fontSize: '1rem',
+                fontWeight: 'bold',
+              }}
+            >
+              {outcome.finished ? 'See results' : 'Next Round'}
+            </button>
+          )}
+
+          {!isGameMaster && (
+            <div style={{
+              padding: '16px',
+              background: '#e3f2fd',
+              border: '2px solid #2196F3',
+              borderRadius: '8px',
+              textAlign: 'center',
+              fontSize: '1rem',
+              color: '#1565c0',
+            }}>
+              Waiting for Game Master to proceed to next round...
+            </div>
+          )}
+        </>
       )}
     </section>
   )
@@ -449,6 +509,7 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
           isGameMaster={sessionState?.name === 'Game Master'}
           onResolved={onResolved}
           onNext={onNext}
+          sessionState={sessionState}
         />
       )}
 
