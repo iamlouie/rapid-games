@@ -356,7 +356,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
                 ⏱️ Time: {remaining}s
               </div>
             ) : (
-              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#4caf50' }}>
+              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#2e7d32' }}>
                 ✓ All answered
               </div>
             )}
@@ -384,7 +384,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
                 }}
                 style={{
                   padding: '8px 16px',
-                  background: answerRevealed ? '#ff9800' : '#2196F3',
+                  background: answerRevealed ? '#b45309' : '#1565c0',
                   color: 'white',
                   border: 'none',
                   borderRadius: '6px',
@@ -481,7 +481,7 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
                 }}
               >
                 <span>#{idx + 1} {player.name}</span>
-                <span style={{ color: '#4caf50', fontWeight: 'bold' }}>+{player.score} pts</span>
+                <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>+{player.score} pts</span>
               </li>
             ))}
           </ol>
@@ -490,30 +490,6 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
 
       {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !solved && (
         <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap', marginTop: '16px' }}>
-          <button 
-            ref={nextRef} 
-            type="button" 
-            className="primary" 
-            disabled={busy}
-            onClick={async () => {
-              if (sessionState) {
-                try {
-                  await advanceRound(sessionState.code)
-                } catch (e) {
-                  console.error('Failed to advance round:', e)
-                }
-              }
-              await goNext()
-            }}
-            style={{
-              padding: '12px 24px',
-              fontSize: '1rem',
-              fontWeight: 'bold',
-              background: '#4caf50',
-            }}
-          >
-            Next Round
-          </button>
           <button 
             type="button" 
             onClick={async () => {
@@ -538,6 +514,30 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
             }}
           >
             End Session
+          </button>
+          <button 
+            ref={nextRef} 
+            type="button" 
+            className="primary" 
+            disabled={busy}
+            onClick={async () => {
+              if (sessionState) {
+                try {
+                  await advanceRound(sessionState.code)
+                } catch (e) {
+                  console.error('Failed to advance round:', e)
+                }
+              }
+              await goNext()
+            }}
+            style={{
+              padding: '12px 24px',
+              fontSize: '1rem',
+              fontWeight: 'bold',
+              background: '#2e7d32',
+            }}
+          >
+            Next Round
           </button>
         </div>
       )}

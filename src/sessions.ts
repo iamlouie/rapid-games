@@ -69,8 +69,12 @@ export interface SessionGameState {
   sessionEnded?: boolean
   finished?: boolean
   difficulty?: string
+  /** Identifies the game being played; it changes when the Game Master starts a new one. */
+  gameId?: string | null
   roundStartedAt?: number | null
   clues?: number
+  /** Share of the normal points a correct answer earns at the current clue level. */
+  clueMultiplier?: number
   roundSeconds?: number
   serverNow?: number
   roundOver?: boolean
@@ -111,7 +115,7 @@ export async function getSessionGame<T>(code: string): Promise<T> {
   return res.json()
 }
 
-export type SessionGuessResult = { correct: false } | { correct: true; title: string; points: number }
+export type SessionGuessResult = { correct: false; penalty: number } | { correct: true; title: string; points: number }
 
 export async function submitSessionGuess(code: string, playerId: string, guess: string): Promise<SessionGuessResult> {
   const res = await fetch(`/api/sessions/${code}/guess`, {

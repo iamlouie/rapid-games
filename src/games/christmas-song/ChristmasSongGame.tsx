@@ -21,6 +21,7 @@ import {
   getSessionGame,
   getSessionGameState,
   revealSessionAnswer,
+  startSessionGame,
   startSessionRound,
   submitSessionGuess,
   unlockSessionClue,
@@ -115,13 +116,13 @@ function useLiveSession(sessionState?: SessionState, isGameMaster?: boolean): Li
   const [snapshot, setSnapshot] = useState<{ state: SessionGameState | null; offset: number }>({ state: null, offset: 0 })
   const [tick, setTick] = useState(0)
 
-  // Polling stops once the game is finished or ended; nothing changes after that.
+  // Keeps polling after the game finishes so players notice when the Game Master starts another one.
   useEffect(() => {
     if (!code) return
     return startPolling(async () => {
       const state = await getSessionGameState(code, playerId, true)
       setSnapshot({ state, offset: state.serverNow ? state.serverNow - Date.now() : 0 })
-      return !!state.sessionEnded || !!state.finished
+      return !!state.sessionEnded
     }, 1000)
   }, [code, playerId, tick])
 
@@ -228,7 +229,11 @@ function Standings({ rows, meId, title, showRound }: StandingsProps) {
               {p.id === meId && ' (you)'}
             </span>
             <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>
-              {showRound && <>{p.roundCorrect ? `+${p.roundPoints}` : p.answered ? 'wrong' : 'no answer'} · </>}
+              {showRound && (
+                <>
+                  {p.roundCorrect ? `+${p.roundPoints}` : p.answered ? (p.roundPoints < 0 ? `${p.roundPoints}` : 'wrong') : 'no answer'} ·{' '}
+                </>
+              )}
               {p.total} pts
             </span>
           </li>
@@ -342,7 +347,11 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       if (sessionState) {
         const result = await submitSessionGuess(sessionState.code, sessionState.playerId, answer)
         // A session allows one answer per round, so a wrong guess also locks the player in.
-        setOutcome(result.correct ? { correct: true, points: result.points, title: result.title } : { correct: false, points: 0, title: '' })
+        setOutcome(
+          result.correct
+            ? { correct: true, points: result.points, title: result.title }
+            : { correct: false, points: -result.penalty, title: '' },
+        )
         live.refresh()
       } else {
         const result = await submitGuess(gameId, index, answer, clues)
@@ -420,9 +429,8 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
   if (!message) {
     if (mine?.correct) message = `Correct! ${mine.title ? `It's "${mine.title}". ` : ''}+${mine.points} points`
     else if (mine && inSession) {
-      message = revealedTitle
-        ? `Not this time. It was "${revealedTitle}".`
-        : 'Not this time. Your answer is locked in.'
+      const lost = mine.points < 0 ? ` ${Math.abs(mine.points)} points deducted.` : ' No points deducted.'
+      message = `Not this time.${lost}${revealedTitle ? ` It was "${revealedTitle}".` : ' Your answer is locked in.'}`
     } else if (mine) message = `Not this time. It was "${mine.title}".`
     else if (wrong.length > 0) message = `"${wrong[wrong.length - 1]}" isn't right. Try again.`
   }
@@ -472,6 +480,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       )}
       <p className="clue-info">
         Clue {clues} of {MAX_CLUES}: you can hear the first {SNIPPET_SECONDS[clues - 1]} seconds.
+        {inSession && session?.clueMultiplier !== undefined && (
+          <> Correct answers now earn {Math.round(session.clueMultiplier * 100)}% of the points.</>
+        )}
         {showHint && (
           <>
             {' '}
@@ -494,9 +505,9 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             ⏱️ {isGameMaster || !inSession ? `Timer starts when you play the clip (${roundSeconds}s)` : `Timer starts when the clip plays (${roundSeconds}s)`}
           </div>
         ) : allAnswered && !roundOver ? (
-          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#4caf50' }}>✓ All answered</div>
+          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#2e7d32' }}>✓ All answered</div>
         ) : roundOver && inSession ? (
-          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#4caf50' }}>✓ Round over</div>
+          <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#2e7d32' }}>✓ Round over</div>
         ) : (
           <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: timeLeft <= 10 ? '#d32f2f' : '#333' }}>⏱️ Time: {timeLeft}s</div>
         )}
@@ -509,7 +520,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
           <button
             type="button"
             onClick={() => void reveal()}
-            style={{ padding: '8px 16px', background: '#2196F3', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
+            style={{ padding: '8px 16px', background: '#1565c0', color: 'white', border: 'none', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}
           >
             Reveal Answer
           </button>
@@ -584,15 +595,6 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       {isGameMaster && session?.answerRevealed && (
         <div style={{ marginBottom: '20px', textAlign: 'center', display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap' }}>
           <button
-            ref={nextRef}
-            type="button"
-            className="primary"
-            onClick={() => void next()}
-            style={{ padding: '12px 24px', fontSize: '1rem', fontWeight: 'bold', background: '#4caf50' }}
-          >
-            {isLast ? 'See results' : 'Next Round'}
-          </button>
-          <button
             type="button"
             onClick={() => void end()}
             style={{
@@ -607,6 +609,15 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
             }}
           >
             End Session
+          </button>
+          <button
+            ref={nextRef}
+            type="button"
+            className="primary"
+            onClick={() => void next()}
+            style={{ padding: '12px 24px', fontSize: '1rem', fontWeight: 'bold', background: '#2e7d32' }}
+          >
+            {isLast ? 'See results' : 'Next Round'}
           </button>
         </div>
       )}
@@ -644,7 +655,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
 
 function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps) {
   const [difficulty, setDifficulty] = useState<Difficulty | null>(null)
-  const [game, setGame] = useState<Game | null>(null)
+  const [loadedGame, setGame] = useState<Game | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [soloIndex, setSoloIndex] = useState(0)
@@ -658,6 +669,10 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
   const live = useLiveSession(sessionState, isGameMaster)
   const navigate = useNavigate()
   const code = sessionState?.code
+
+  // The Game Master can start a fresh game in the same session; the loaded one is then outdated.
+  const liveGameId = live.state?.gameId
+  const game = inSession && loadedGame && liveGameId && liveGameId !== loadedGame.gameId ? null : loadedGame
 
   // In a session every player loads the one game the server built, so answers always match what the host plays.
   useEffect(() => {
@@ -742,10 +757,35 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
           ? { icon: 'deer', label: 'Rising Reindeer' }
           : { icon: 'snowman', label: 'Keep Practicing' }
 
-  const levelPicker = (
+  /** Game Master picks the next difficulty; the server builds a new shared game and players pick it up on their next poll. */
+  const restartSession = async (d: Difficulty) => {
+    if (!code) return
+    setLoading(true)
+    setLoadError('')
+    try {
+      await startSessionGame(code, d)
+      live.refresh()
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not start the next game')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const endSessionNow = async () => {
+    if (!code) return
+    try {
+      await endSession(code)
+      live.refresh()
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Failed to end session')
+    }
+  }
+
+  const renderLevels = (onPick: (d: Difficulty) => void) => (
     <div className="levels">
       {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
-        <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
+        <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => onPick(d)}>
           <span className="level-icon">
             <Icon name={LEVEL_ICONS[d]} size={48} />
           </span>
@@ -782,7 +822,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
       {!game && !inSession && (
         <section aria-labelledby="pick" className="card">
           <h2 id="pick">Choose a difficulty</h2>
-          {levelPicker}
+          {renderLevels((d) => void start(d))}
           <p role="status" aria-live="polite" className={`feedback ${loadError ? 'bad' : ''}`}>
             {loading ? 'Loading songs…' : loadError}
           </p>
@@ -828,11 +868,24 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
           {live.state?.standings && (
             <Standings rows={live.state.standings} meId={live.state.me?.id} title="Final Scores" showRound={false} />
           )}
-          <div className="actions">
-            <Link to="/" className="back-link">
-              Back to Home
-            </Link>
-          </div>
+          {isGameMaster ? (
+            <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #ddd' }}>
+              <h3 style={{ marginTop: 0 }}>Select difficulty to keep playing</h3>
+              {renderLevels((d) => void restartSession(d))}
+              <p role="status" aria-live="polite" className={`feedback ${loadError ? 'bad' : ''}`}>
+                {loading ? 'Loading songs…' : loadError}
+              </p>
+              <div className="actions">
+                <button type="button" onClick={() => void endSessionNow()}>
+                  End Session
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p role="status" style={{ textAlign: 'center', marginTop: '20px' }}>
+              Waiting for the Game Master to select the next difficulty…
+            </p>
+          )}
         </section>
       )}
 
@@ -871,7 +924,7 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
 
           <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #ddd' }}>
             <h3 style={{ marginTop: 0 }}>Choose Another Difficulty</h3>
-            {levelPicker}
+            {renderLevels((d) => void start(d))}
           </div>
         </section>
       )}

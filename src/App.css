@@ -31,18 +31,20 @@
 
 .session-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  padding: 20px;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  gap: 16px;
+  padding: clamp(14px, 4vw, 24px);
+  background: linear-gradient(135deg, #3f51b5 0%, #5e35b1 100%);
   color: #fff;
   border-radius: 16px;
 }
 
 .session-header h1 {
   margin: 0;
-  font-size: 1.8rem;
+  font-size: clamp(1.4rem, 5vw, 1.9rem);
+  color: #fff;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -50,8 +52,7 @@
 
 .session-code {
   margin: 8px 0 0 0;
-  font-size: 0.9rem;
-  opacity: 0.9;
+  font-size: 1rem;
   font-family: monospace;
   font-weight: 700;
   letter-spacing: 1px;
@@ -151,8 +152,24 @@ a.game-card:hover {
   flex: 1;
 }
 
+@media (max-width: 520px) {
+  .game-card {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 16px;
+  }
+  .game-card-icon {
+    width: 48px;
+    height: 48px;
+  }
+  .game-card-cta {
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
 .game-card-body strong {
-  font-size: 1.3rem;
+  font-size: clamp(1.1rem, 3.5vw, 1.35rem);
   margin: 0;
   color: #0b1d3a;
 }
@@ -190,9 +207,18 @@ a.game-card:hover {
 
 .game-card.soon {
   background: rgba(255, 255, 255, 0.12);
-  color: #e8efff;
+  color: #fff;
   border: 3px dashed #9db8f0;
   box-shadow: none;
+}
+
+/* The default card text colours are dark; this card sits on the dark page background. */
+.game-card.soon .game-card-body strong {
+  color: #fff;
+}
+
+.game-card.soon .game-description {
+  color: #dbe7ff;
 }
 
 .snow {
@@ -201,6 +227,12 @@ a.game-card:hover {
   pointer-events: none;
   overflow: hidden;
   z-index: 0;
+}
+
+/* Keeps page content above the falling snow so flakes never cross the text. */
+.game > :not(.snow) {
+  position: relative;
+  z-index: 1;
 }
 
 .snow span {
@@ -219,44 +251,53 @@ a.game-card:hover {
 
 h1 {
   text-align: center;
-  font-size: clamp(1.8rem, 6vw, 2.6rem);
+  font-size: clamp(1.6rem, 6vw, 2.6rem);
+  line-height: 1.2;
   margin: 0;
-  letter-spacing: 1px;
+  letter-spacing: 0.5px;
   color: #ffe082;
-  text-shadow:
-    0 0 12px rgba(255, 193, 7, 0.7),
-    0 3px 0 #b3202e;
-  animation: float 3s ease-in-out infinite;
+}
+
+h1 svg,
+h2 svg {
+  width: 1.1em;
+  height: 1.1em;
 }
 
 .tagline {
   text-align: center;
   margin: 4px 0 20px;
-  color: #cfe0ff;
-}
-
-@keyframes float {
-  50% {
-    transform: translateY(-4px);
-  }
+  color: #dbe7ff;
+  font-size: clamp(0.95rem, 2.5vw, 1.1rem);
 }
 
 h2 {
   margin: 12px 0;
-  font-size: 1.3rem;
+  font-size: clamp(1.15rem, 3.5vw, 1.4rem);
 }
 
 .card {
   background: linear-gradient(#ffffff, #f3f7ff);
   color: #1b1b1b;
   border-radius: 20px;
-  padding: 24px;
+  padding: clamp(14px, 4vw, 28px);
   border: 4px solid #b3202e;
   box-shadow:
     0 0 0 4px #1a7f37,
     0 14px 30px rgba(0, 0, 0, 0.5);
   position: relative;
   animation: pop-in 0.35s ease-out;
+}
+
+@media (max-width: 480px) {
+  .card,
+  .game-card {
+    border-width: 3px;
+    border-radius: 16px;
+    box-shadow:
+      0 0 0 3px #1a7f37,
+      0 10px 20px rgba(0, 0, 0, 0.45);
+  }
 }
 
 @keyframes pop-in {
@@ -344,10 +385,9 @@ input:focus-visible {
 }
 
 button:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
   cursor: not-allowed;
   box-shadow: none;
-  text-decoration: line-through;
 }
 
 button.primary {
@@ -480,10 +520,10 @@ button.primary:hover:not(:disabled) {
 }
 
 .tile {
-  width: 52px;
-  height: 56px;
+  width: clamp(40px, 11vw, 56px);
+  height: clamp(44px, 12vw, 60px);
   padding: 0;
-  font-size: 1.6rem;
+  font-size: clamp(1.3rem, 5vw, 1.7rem);
   font-weight: 800;
   background: linear-gradient(#fff7e0, #ffe082);
   border-color: #8a5a00;
@@ -661,11 +701,15 @@ button.primary:hover:not(:disabled) {
   font-weight: 700;
 }
 
-.guess-form input {
+.guess-form input,
+input {
   font: inherit;
   padding: 12px 14px;
+  background: #fff;
+  color: #1b1b1b;
   border: 3px solid #5a6475;
   border-radius: 12px;
+  max-width: 100%;
 }
 
 .actions {
@@ -683,7 +727,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .big {
-  font-size: 2.4rem;
+  font-size: clamp(1.8rem, 7vw, 2.6rem);
   font-weight: 800;
   margin: 4px 0;
   animation: pop-in 0.5s ease-out;

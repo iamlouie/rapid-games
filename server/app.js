@@ -205,9 +205,11 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       if (blocked) return res.status(409).json({ error: blocked })
 
       const state = sessionStore.getGameState(sessionId)
-      const result = store.check(session.gameInstanceId, state.currentRound, guess, state.clues)
-      sessionStore.recordGuess(sessionId, playerId, player.name, result.correct, result.points)
-      res.json(result)
+      const check = store.check(session.gameInstanceId, state.currentRound, guess, state.clues)
+      // Session points depend on answer speed, not on the clue-based score from solo play.
+      const points = sessionStore.scoreAnswer(sessionId, playerId, check.correct)
+      sessionStore.recordGuess(sessionId, playerId, player.name, check.correct, points)
+      res.json(check.correct ? { correct: true, title: check.title, points } : { correct: false, penalty: -points })
     } catch (e) {
       next(e)
     }

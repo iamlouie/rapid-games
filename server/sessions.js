@@ -4,12 +4,18 @@ export const ROUND_SECONDS = 60
 // Network latency allowance for a guess sent just before the timer expires.
 const GUESS_GRACE_MS = 3000
 const MAX_CLUES = 3
+export const MAX_POINTS = 100
+export const MIN_POINTS = 10
+export const WRONG_PENALTY = 20
+// Each unlocked clip length leaves a smaller share of the points.
+export const CLUE_MULTIPLIERS = [1, 0.75, 0.5]
 
 const freshGameState = () => ({
   started: false,
   startedAt: null,
   currentRound: 0,
   roundStartedAt: null,
+  fastestMs: null,
   clues: 1,
   answerRevealed: null,
   sessionEnded: false,
@@ -144,12 +150,36 @@ export class SessionStore {
     return null
   }
 
+  /**
+   * Correct: the fastest player of the round earns MAX_POINTS; everyone else loses points the later they answer,
+   * down to MIN_POINTS at the deadline. The result is then scaled by the clue level unlocked at answer time.
+   * Wrong: a fixed penalty, but a score never drops below zero.
+   * Must be called once per answer, before recordGuess.
+   */
+  scoreAnswer(sessionId, playerId, correct) {
+    const state = this.getGameState(sessionId)
+    if (!correct) return -Math.min(WRONG_PENALTY, this.totalFor(sessionId, playerId))
+
+    const elapsed = Math.max(0, Date.now() - state.roundStartedAt)
+    if (state.fastestMs === null) state.fastestMs = elapsed
+    const span = ROUND_SECONDS * 1000 - state.fastestMs
+    const lateness = span > 0 ? Math.min(1, Math.max(0, (elapsed - state.fastestMs) / span)) : 1
+    const speedPoints = MAX_POINTS - (MAX_POINTS - MIN_POINTS) * lateness
+    return Math.max(1, Math.round(speedPoints * CLUE_MULTIPLIERS[state.clues - 1]))
+  }
+
+  totalFor(sessionId, playerId) {
+    let total = 0
+    for (const results of this.roundResults.get(sessionId)?.values() ?? []) total += results.get(playerId)?.points ?? 0
+    return total
+  }
+
   recordGuess(sessionId, playerId, name, correct, points) {
     const { currentRound } = this.getGameState(sessionId)
     if (!this.roundResults.has(sessionId)) this.roundResults.set(sessionId, new Map())
     const rounds = this.roundResults.get(sessionId)
     if (!rounds.has(currentRound)) rounds.set(currentRound, new Map())
-    rounds.get(currentRound).set(playerId, { points: correct ? points : 0, correct })
+    rounds.get(currentRound).set(playerId, { points, correct })
     this.recordRoundAnswer(sessionId, playerId, name, true)
   }
 
@@ -195,10 +225,12 @@ export class SessionStore {
       currentRound: state.currentRound,
       roundStartedAt: state.roundStartedAt,
       clues: state.clues,
+      clueMultiplier: CLUE_MULTIPLIERS[state.clues - 1],
       answerRevealed: state.answerRevealed,
       sessionEnded: state.sessionEnded,
       finished: state.finished,
       difficulty: session?.difficulty,
+      gameId: session?.gameInstanceId ?? null,
       roundSeconds: ROUND_SECONDS,
       serverNow: Date.now(),
       roundOver,
@@ -313,6 +345,7 @@ export class SessionStore {
     }
     state.answerRevealed = null
     state.roundStartedAt = null
+    state.fastestMs = null
     state.clues = 1
     this.resetRoundAnswers(sessionId)
     return state

@@ -1,8 +1,11 @@
 :root {
-  font: 18px/1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  /* Base text size grows with the screen: 16px on phones up to 22px on large displays. */
+  font: clamp(16px, 14px + 0.45vw, 22px) / 1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color: #f5f5f5;
   background: #0b1d3a;
   color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 * {
@@ -19,9 +22,15 @@ body {
   overflow-x: hidden;
 }
 
+img,
+svg {
+  max-width: 100%;
+}
+
 #root {
-  width: min(680px, 100%);
+  width: min(42rem, 100%);
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: clamp(12px, 3vw, 32px) clamp(12px, 3vw, 24px) 48px;
   position: relative;
+  overflow-wrap: anywhere;
 }

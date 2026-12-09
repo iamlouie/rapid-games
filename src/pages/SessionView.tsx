@@ -196,7 +196,7 @@ function SessionView() {
               disabled={starting}
               style={{
                 padding: '10px 20px',
-                background: '#4CAF50',
+                background: '#2e7d32',
                 color: 'white',
                 border: 'none',
                 borderRadius: '6px',
