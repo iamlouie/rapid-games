@@ -392,10 +392,10 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     }
   })
 
-  /** Players can swap cards only until the Game Master starts the first round. */
+  /** Players can pick or change their card for a round until the Game Master starts it. */
   const cardsOpen = (sessionId) => {
     const state = sessionStore.getGameState(sessionId)
-    return state.started && !state.finished && state.currentRound === 0 && state.roundStartedAt === null
+    return state.started && !state.finished && state.roundStartedAt === null
   }
 
   /** Finds the bingo game and the calling participant, or answers the request with the reason it cannot continue. */
@@ -408,7 +408,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     if (typeof playerId !== 'string' || !sessionStore.getParticipant(sessionId, playerId)) {
       return void res.status(403).json({ error: 'Not a participant' })
     }
-    return { sessionId, gameInstanceId: session.gameInstanceId, playerId }
+    return { sessionId, gameInstanceId: session.gameInstanceId, playerId, round: sessionStore.getGameState(sessionId).currentRound }
   }
 
   app.post('/api/sessions/:code/bingo/offer', limiter(60_000, 60), (req, res, next) => {
@@ -416,7 +416,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const p = bingoPlayer(req, res)
       if (!p) return
       if (!cardsOpen(p.sessionId)) return res.status(409).json({ error: 'Cards are locked' })
-      res.json(bingoStore.offer(p.gameInstanceId, p.playerId))
+      res.json(bingoStore.offer(p.gameInstanceId, p.playerId, p.round))
     } catch (e) {
       next(e)
     }
@@ -428,20 +428,22 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       if (!p) return
       if (!Number.isInteger(req.body?.seed)) return res.status(400).json({ error: 'Invalid card' })
       if (!cardsOpen(p.sessionId)) return res.status(409).json({ error: 'Cards are locked' })
-      res.json({ cells: bingoStore.choose(p.gameInstanceId, p.playerId, req.body.seed) })
+      res.json({ cells: bingoStore.choose(p.gameInstanceId, p.playerId, p.round, req.body.seed) })
     } catch (e) {
       next(e)
     }
   })
 
-  // Before the lock a player without a card gets none; after it, one is dealt so nobody plays empty-handed.
+  // Before the round starts a player sees the card they hold (chosen or carried over, if any); once it starts the card is fixed.
   app.get('/api/sessions/:code/bingo/card', (req, res, next) => {
     try {
       const p = bingoPlayer(req, res)
       if (!p) return
       res.setHeader('Cache-Control', 'no-store')
-      const ready = bingoStore.hasChosen(p.gameInstanceId, p.playerId) || !cardsOpen(p.sessionId)
-      res.json({ cells: ready ? bingoStore.card(p.gameInstanceId, p.playerId) : null })
+      const cells = cardsOpen(p.sessionId)
+        ? bingoStore.preview(p.gameInstanceId, p.playerId, p.round)
+        : bingoStore.card(p.gameInstanceId, p.playerId, p.round)
+      res.json({ cells })
     } catch (e) {
       next(e)
     }

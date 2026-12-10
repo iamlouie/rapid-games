@@ -140,43 +140,65 @@ export class BingoStore {
     let p = game.players.get(playerId)
     if (!p) {
       if (game.players.size >= MAX_PLAYERS_PER_GAME) throw httpError(503, 'Server busy')
-      p = { offers: new Set(), shuffles: 0, chosen: null }
+      p = { rounds: new Map() }
       game.players.set(playerId, p)
     }
     return p
   }
 
-  /** A fresh set of cards to choose from; each shuffle replaces the previous offer. */
-  offer(id, playerId) {
+  /** The player's card choices for one round: dealt offers, shuffles used and the seed kept. */
+  slot(id, playerId, index) {
+    this.round(id, index)
     const p = this.player(id, playerId)
-    if (p.chosen !== null) throw httpError(409, 'Card already chosen')
-    if (p.shuffles >= MAX_SHUFFLES) throw httpError(429, 'No more shuffles')
-    p.shuffles += 1
-    p.offers = new Set(Array.from({ length: CARD_OFFERS }, () => randomInt(2 ** 31)))
+    let s = p.rounds.get(index)
+    if (!s) {
+      s = { offers: new Set(), shuffles: 0, chosen: null }
+      p.rounds.set(index, s)
+    }
+    return s
+  }
+
+  /** The seed of the card the player used in the closest earlier round, which they keep unless they pick another. */
+  carriedSeed(id, playerId, index) {
+    const p = this.player(id, playerId)
+    for (let r = index - 1; r >= 0; r--) {
+      const seed = p.rounds.get(r)?.chosen
+      if (seed != null) return seed
+    }
+    return null
+  }
+
+  /** A fresh set of cards to choose from; each shuffle replaces the previous offer. */
+  offer(id, playerId, index) {
+    const s = this.slot(id, playerId, index)
+    if (s.shuffles >= MAX_SHUFFLES) throw httpError(429, 'No more shuffles')
+    s.shuffles += 1
+    s.offers = new Set(Array.from({ length: CARD_OFFERS }, () => randomInt(2 ** 31)))
     return {
-      cards: [...p.offers].map((seed) => ({ seed, cells: cardFromSeed(seed) })),
-      shufflesLeft: MAX_SHUFFLES - p.shuffles,
+      cards: [...s.offers].map((seed) => ({ seed, cells: cardFromSeed(seed) })),
+      shufflesLeft: MAX_SHUFFLES - s.shuffles,
     }
   }
 
   /** Only a seed the server offered can be kept, so players cannot invent a card. */
-  choose(id, playerId, seed) {
-    const p = this.player(id, playerId)
-    if (p.chosen !== null) throw httpError(409, 'Card already chosen')
-    if (!p.offers.has(seed)) throw httpError(400, 'Not one of your cards')
-    p.chosen = seed
+  choose(id, playerId, index, seed) {
+    const s = this.slot(id, playerId, index)
+    if (!s.offers.has(seed)) throw httpError(400, 'Not one of your cards')
+    s.chosen = seed
     return cardFromSeed(seed)
   }
 
-  /** The player's card; someone who never chose gets a random one that stays theirs. */
-  card(id, playerId) {
-    const p = this.player(id, playerId)
-    p.chosen ??= randomInt(2 ** 31)
-    return cardFromSeed(p.chosen)
+  /** The card a player would hold now: their pick for this round, else the one carried over, else none. */
+  preview(id, playerId, index) {
+    const seed = this.slot(id, playerId, index).chosen ?? this.carriedSeed(id, playerId, index)
+    return seed === null ? null : cardFromSeed(seed)
   }
 
-  hasChosen(id, playerId) {
-    return this.get(id).players.get(playerId)?.chosen != null
+  /** The player's card for the round; with no pick they keep their last card, or get a random one the first time. */
+  card(id, playerId, index) {
+    const s = this.slot(id, playerId, index)
+    s.chosen ??= this.carriedSeed(id, playerId, index) ?? randomInt(2 ** 31)
+    return cardFromSeed(s.chosen)
   }
 
   /** Brings a continuously drawing round up to date; each ball is due `callMs` after the previous one. */
@@ -248,6 +270,6 @@ export class BingoStore {
   isCorrect(id, index, playerId) {
     const round = this.round(id, index)
     this.advance(id, round)
-    return isWinning(this.card(id, playerId), round.order.slice(0, round.count), round.pattern)
+    return isWinning(this.card(id, playerId, index), round.order.slice(0, round.count), round.pattern)
   }
 }

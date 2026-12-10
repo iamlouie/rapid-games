@@ -165,8 +165,11 @@ describe('bingo sessions', () => {
     const kept = await choose(ann, dealt.cards[1].seed)
     expect(kept.body.cells).toEqual(dealt.cards[1].cells)
     expect((await card(ann)).body.cells).toEqual(dealt.cards[1].cells)
-    expect((await offer(ann)).status).toBe(409)
-    expect((await choose(ann, dealt.cards[0].seed)).status).toBe(409)
+    // Until the round starts the player can still change their mind; only the newest offer is valid.
+    const again = (await offer(ann)).body.cards
+    expect((await choose(ann, dealt.cards[0].seed)).status).toBe(400)
+    expect((await choose(ann, again[0].seed)).body.cells).toEqual(again[0].cells)
+    expect((await card(ann)).body.cells).toEqual(again[0].cells)
 
     // Outsiders and the Game Master hold no card.
     expect((await request(server).get(url('/bingo/card')).query({ playerId: 'forged' })).status).toBe(403)
@@ -179,7 +182,32 @@ describe('bingo sessions', () => {
     expect((await offer(players[0])).status).toBe(429)
   })
 
-  it('locks cards when the first round starts and deals a random card to anyone without one', async () => {
+  it('carries a card into the next round unless the player picks another before it starts', async () => {
+    const { players, offer, choose, card, startRound, host, server, url } = await setup(['Ann', 'Bob'])
+    const [ann, bob] = players
+    const first = (await offer(ann)).body.cards[0]
+    await choose(ann, first.seed)
+    await startRound()
+    const bobFirst = (await card(bob)).body.cells
+    await host(request(server).post(url('/next-round')))
+
+    // New round, not started: both still hold last round's card and may change it.
+    expect((await card(ann)).body.cells).toEqual(first.cells)
+    expect((await card(bob)).body.cells).toEqual(bobFirst)
+    const other = (await offer(ann)).body.cards[0]
+    expect((await choose(ann, other.seed)).body.cells).toEqual(other.cells)
+    expect((await card(ann)).body.cells).toEqual(other.cells)
+
+    await startRound()
+    expect((await offer(ann)).status).toBe(409)
+    expect((await card(ann)).body.cells).toEqual(other.cells)
+    expect((await card(bob)).body.cells).toEqual(bobFirst)
+
+    await host(request(server).post(url('/next-round')))
+    expect((await card(ann)).body.cells).toEqual(other.cells)
+  })
+
+  it('locks cards when a round starts and deals a random card to anyone without one', async () => {
     const { players, offer, choose, card, startRound } = await setup()
     const [ann, bob] = players
     const dealt = (await offer(ann)).body.cards

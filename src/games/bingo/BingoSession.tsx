@@ -62,10 +62,12 @@ interface PickerProps {
   code: string
   playerId: string
   onChosen: (cells: number[]) => void
+  /** Present when the player already holds a card and may keep it instead. */
+  onKeep?: () => void
 }
 
-/** Shows a few dealt cards; the player keeps one or asks for a new set. The server only accepts a card it dealt. */
-function CardPicker({ code, playerId, onChosen }: PickerProps) {
+/** Shows a few dealt cards; the player takes one or asks for a new set. The server only accepts a card it dealt. */
+function CardPicker({ code, playerId, onChosen, onKeep }: PickerProps) {
   const [offers, setOffers] = useState<CardOffer[]>([])
   const [shufflesLeft, setShufflesLeft] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -108,7 +110,7 @@ function CardPicker({ code, playerId, onChosen }: PickerProps) {
   return (
     <div>
       <h3>Choose your card</h3>
-      <p className="hint">Keep the card you like best. Once the Game Master starts, your card is locked.</p>
+      <p className="hint">Pick the card you like best. Once the Game Master starts the round, your card is locked.</p>
       <div className="offers">
         {offers.map((o, i) => (
           <div key={o.seed} className="offer">
@@ -123,6 +125,11 @@ function CardPicker({ code, playerId, onChosen }: PickerProps) {
         <button type="button" disabled={busy || shufflesLeft === 0} onClick={() => void deal()}>
           <Icon name="shuffle" size={20} /> Deal new cards{shufflesLeft !== null && ` (${shufflesLeft} left)`}
         </button>
+        {onKeep && (
+          <button type="button" disabled={busy} onClick={onKeep}>
+            Keep my current card
+          </button>
+        )}
       </div>
       <p role="status" aria-live="polite" className={`feedback ${error ? 'bad' : ''}`}>
         {error || (busy && offers.length === 0 ? 'Dealing cards…' : '')}
@@ -139,14 +146,15 @@ interface RoundProps {
   sessionState: SessionState
   live: LiveSession
   cells: number[] | null
-  started: boolean
+  /** Whether the server has been asked for the player's card for this round yet. */
+  cardLoaded: boolean
   onChosen: (cells: number[]) => void
 }
 
 type Outcome = { points: number }
 
 /** One bingo round. The Game Master draws the balls; the server alone decides whether a claim is valid. */
-function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, cells, started, onChosen }: RoundProps) {
+function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, cells, cardLoaded, onChosen }: RoundProps) {
   const session = live.state
   const { pattern, label, examples } = game.rounds[index]
   const [marked, setMarked] = useState<ReadonlySet<number>>(new Set())
@@ -225,7 +233,8 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
   const good = iWon
   const bad = !good && (!!error || !!miss)
   const standings = session?.standings
-  const choosing = !isGameMaster && !cells && !started
+  const [changing, setChanging] = useState(false)
+  const choosing = !isGameMaster && !roundStarted && cardLoaded && (!cells || changing)
 
   return (
     <section aria-labelledby="round-title" className="card">
@@ -290,7 +299,9 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
           {isGameMaster
             ? 'Press Start Round when everyone has chosen a card.'
             : cells
-              ? 'Your card is ready. Waiting for the Game Master to start the round…'
+              ? index > 0
+                ? 'Keep your card or choose a different one before the Game Master starts the round.'
+                : 'Your card is ready. Waiting for the Game Master to start the round…'
               : ''}
         </p>
       )}
@@ -309,11 +320,28 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
         </div>
       )}
 
-      {choosing && <CardPicker code={sessionState.code} playerId={sessionState.playerId} onChosen={onChosen} />}
-      {!isGameMaster && !cells && started && <p role="status">Dealing your card…</p>}
+      {choosing && (
+        <CardPicker
+          code={sessionState.code}
+          playerId={sessionState.playerId}
+          onChosen={(c) => {
+            onChosen(c)
+            setChanging(false)
+          }}
+          onKeep={cells ? () => setChanging(false) : undefined}
+        />
+      )}
+      {!isGameMaster && !cells && !choosing && <p role="status">{roundStarted ? 'Dealing your card…' : 'Loading your card…'}</p>}
 
-      {!isGameMaster && cells && (
+      {!isGameMaster && cells && !choosing && (
         <>
+          {!roundStarted && (
+            <div className="actions" style={{ justifyContent: 'center' }}>
+              <button type="button" onClick={() => setChanging(true)}>
+                <Icon name="shuffle" size={20} /> Choose a different card
+              </button>
+            </div>
+          )}
           <BingoCard cells={cells} marked={marked} called={calledSet} onToggle={roundStarted && !roundOver ? toggle : undefined} />
           <div className="actions" style={{ justifyContent: 'center' }}>
             <button type="button" className="primary bingo-call" disabled={!canClaim} onClick={() => void claim()}>
@@ -401,25 +429,28 @@ function BingoSession({ sessionState }: { sessionState: SessionState }) {
   const { game, error: loadError } = useSharedGame<SessionGame>(sessionState.code, state?.gameId)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
-  const [dealt, setDealt] = useState<{ gameId: string; cells: number[] } | null>(null)
+  const [dealt, setDealt] = useState<{ gameId: string; round: number; cells: number[] | null } | null>(null)
 
   const gameId = state?.gameId ?? null
-  const cells = dealt && dealt.gameId === gameId ? dealt.cells : null
-  const started = state?.roundStartedAt != null || (state?.currentRound ?? 0) > 0
-  const finished = !!state?.finished
-  const sessionEnded = !!state?.sessionEnded
   const total = game?.total ?? 0
   const index = Math.min(state?.currentRound ?? 0, Math.max(0, total - 1))
+  // The card is looked up for every round: it carries over unless the player picks another before the round starts.
+  const slot = dealt && dealt.gameId === gameId && dealt.round === index ? dealt : null
+  const cells = slot?.cells ?? null
+  const cardLoaded = !!slot
+  const started = state?.roundStartedAt != null
+  const finished = !!state?.finished
+  const sessionEnded = !!state?.sessionEnded
   const haveCard = !!cells
 
-  // A card is kept for the whole game. Anyone without one when play starts is dealt one by the server.
+  // Before a round starts this is the card the player holds (if any); once it starts the server fixes it, dealing one to anyone without.
   useEffect(() => {
     if (isGameMaster || !gameId || haveCard) return
     let cancelled = false
     const load = () =>
       fetchCard(sessionState.code, sessionState.playerId)
         .then((r) => {
-          if (!cancelled && r.cells) setDealt({ gameId, cells: r.cells })
+          if (!cancelled) setDealt({ gameId, round: index, cells: r.cells })
         })
         .catch(() => {})
     void load()
@@ -428,7 +459,7 @@ function BingoSession({ sessionState }: { sessionState: SessionState }) {
       cancelled = true
       clearInterval(timer)
     }
-  }, [isGameMaster, gameId, haveCard, started, sessionState.code, sessionState.playerId])
+  }, [isGameMaster, gameId, index, haveCard, started, sessionState.code, sessionState.playerId])
 
   useEffect(() => {
     if (sessionEnded) navigate('/', { replace: true })
@@ -490,8 +521,8 @@ function BingoSession({ sessionState }: { sessionState: SessionState }) {
           sessionState={sessionState}
           live={live}
           cells={cells}
-          started={started}
-          onChosen={(c) => gameId && setDealt({ gameId, cells: c })}
+          cardLoaded={cardLoaded}
+          onChosen={(c) => gameId && setDealt({ gameId, round: index, cells: c })}
         />
       )}
 
