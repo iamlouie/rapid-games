@@ -57,11 +57,21 @@ describe('bingo cards and patterns', () => {
   it('draws one ball at a time on demand and never repeats a number', () => {
     const store = new BingoStore()
     const { gameId } = store.createShared('easy')
-    expect(store.live(gameId, 0, false)).toEqual({ called: [], auto: false })
-    for (let i = 1; i <= MAX_NUMBER; i++) expect(store.draw(gameId, 0)).toBe(i)
+    const draw = () => (store.startRoll(gameId, 0), store.stopRoll(gameId, 0))
+    expect(store.live(gameId, 0, false)).toEqual({ called: [], auto: false, rolling: false })
+    for (let i = 1; i <= MAX_NUMBER; i++) expect(draw()).toBe(i)
     const { called } = store.live(gameId, 0, false)
     expect(new Set(called).size).toBe(MAX_NUMBER)
-    expect(() => store.draw(gameId, 0)).toThrow(/Every number/)
+    expect(() => store.startRoll(gameId, 0)).toThrow(/Every number/)
+  })
+
+  it('drops a roll in progress without drawing when the round ends', () => {
+    const store = new BingoStore()
+    const { gameId } = store.createShared('easy')
+    store.startRoll(gameId, 0)
+    store.stop(gameId, 0)
+    expect(store.live(gameId, 0, false)).toMatchObject({ called: [], rolling: false })
+    expect(() => store.stopRoll(gameId, 0)).toThrow(/over/)
   })
 
   it('draws continuously on its own pace until paused, and stops for good once the round is over', () => {
@@ -82,7 +92,8 @@ describe('bingo cards and patterns', () => {
       vi.setSystemTime(t0 + callMs * 20)
       expect(count()).toBe(5)
       // A manual draw works while paused.
-      expect(store.draw(gameId, 0)).toBe(6)
+      store.startRoll(gameId, 0)
+      expect(store.stopRoll(gameId, 0)).toBe(6)
 
       store.setAuto(gameId, 0, true)
       vi.setSystemTime(t0 + callMs * 21)
@@ -90,7 +101,7 @@ describe('bingo cards and patterns', () => {
       vi.setSystemTime(t0 + callMs * 40)
       expect(store.live(gameId, 0, false)).toMatchObject({ auto: false })
       expect(count()).toBe(8)
-      expect(() => store.draw(gameId, 0)).toThrow(/over/)
+      expect(() => store.startRoll(gameId, 0)).toThrow(/over/)
     } finally {
       vi.useRealTimers()
     }
@@ -124,7 +135,12 @@ describe('bingo sessions', () => {
       card: (p) => request(server).get(url('/bingo/card')).query({ playerId: p.playerId }),
       claim: (p) => request(server).post(url('/guess')).send({ playerId: p.playerId, guess: 'BINGO' }),
       startRound: () => host(request(server).post(url('/round-start'))),
-      draw: () => host(request(server).post(url('/bingo/draw'))),
+      draw: async () => {
+        await host(request(server).post(url('/bingo/roll')))
+        return host(request(server).post(url('/bingo/stop')))
+      },
+      roll: () => host(request(server).post(url('/bingo/roll'))),
+      stop: () => host(request(server).post(url('/bingo/stop'))),
       auto: (on) => host(request(server).post(url('/bingo/auto'))).send({ on }),
     }
   }
@@ -195,7 +211,8 @@ describe('bingo sessions', () => {
     expect(new Set(three).size).toBe(3)
 
     // Draw controls belong to the Game Master.
-    expect((await request(server).post(url('/bingo/draw'))).status).toBe(403)
+    expect((await request(server).post(url('/bingo/roll'))).status).toBe(403)
+    expect((await request(server).post(url('/bingo/stop'))).status).toBe(403)
     expect((await request(server).post(url('/bingo/auto')).send({ on: true })).status).toBe(403)
     expect((await auto('yes')).status).toBe(400)
 
@@ -206,6 +223,27 @@ describe('bingo sessions', () => {
     expect(running.called.length).toBeGreaterThan(3)
     expect((await auto(false)).body).toEqual({ auto: false })
     expect((await state()).auto).toBe(false)
+  })
+
+  it('rolls a ball without revealing it, and only lands the number when the Game Master stops', async () => {
+    const { startRound, state, roll, stop, auto } = await setup()
+    await startRound()
+    expect((await roll()).body).toEqual({ rolling: true })
+    expect(await state()).toMatchObject({ rolling: true, called: [] })
+    // One roll at a time, and continuous draw cannot start mid-roll.
+    expect((await roll()).status).toBe(409)
+    expect((await auto(true)).status).toBe(409)
+
+    const landed = await stop()
+    expect(landed.body).toEqual({ drawn: 1 })
+    const after = await state()
+    expect(after).toMatchObject({ rolling: false })
+    expect(after.called).toHaveLength(1)
+    expect((await stop()).status).toBe(409)
+
+    // Continuous draw and a manual roll are exclusive too.
+    await auto(true)
+    expect((await roll()).status).toBe(409)
   })
 
   it('rejects an early BINGO with a penalty, and everyone who claims right after the first winner shares the round', async () => {

@@ -9,11 +9,12 @@ import {
   DIFFICULTY_CONFIG,
   PATTERN_HELP,
   chooseCard,
-  drawBall,
   fetchCard,
   letterFor,
   offerCards,
+  rollBall,
   setAutoDraw,
+  stopBall,
   type CardOffer,
   type Difficulty,
   type SessionGame,
@@ -23,6 +24,21 @@ const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium:
 const RECENT_CALLS = 8
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
+
+/** A ball that flickers through numbers while it rolls; the real number only appears when the Game Master stops it. */
+function RollingBall() {
+  const [n, setN] = useState(1)
+  useEffect(() => {
+    const timer = setInterval(() => setN(1 + Math.floor(Math.random() * 75)), 70)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="ball rolling" role="status" aria-label="Drawing the next ball">
+      <span aria-hidden="true">{letterFor(n)}</span>
+      <strong aria-hidden="true">{n}</strong>
+    </div>
+  )
+}
 
 function LevelPicker({ onPick, disabled }: { onPick: (d: Difficulty) => void; disabled: boolean }) {
   return (
@@ -144,6 +160,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
   const calledSet = useMemo(() => new Set(calledList), [calledList])
   const last = calledList[calledList.length - 1]
   const auto = !!session?.auto
+  const rolling = !!session?.rolling
   // A ball drawn with Next ball rolls in; continuous draw shows balls without animation. The ball already out on load stays still.
   const [firstBall] = useState(last)
   const rollIn = !auto && last !== undefined && last !== firstBall
@@ -239,15 +256,21 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
         {PATTERN_HELP[pattern]} Be first to complete it and call BINGO. Claims made within a few seconds of the first winner share the win.
       </p>
 
-      {roundStarted && last !== undefined && (
+      {roundStarted && (last !== undefined || rolling) && (
         <div className="call-area">
-          <div key={last} className={`ball${rollIn ? ' roll-in' : ''}`} role="status" aria-live="polite" aria-label={`Latest number ${letterFor(last)} ${last}`}>
-            <span>{letterFor(last)}</span>
-            <strong>{last}</strong>
-          </div>
+          {rolling ? (
+            <RollingBall />
+          ) : (
+            last !== undefined && (
+              <div key={last} className={`ball${rollIn ? ' roll-in' : ''}`} role="status" aria-live="polite" aria-label={`Latest number ${letterFor(last)} ${last}`}>
+                <span>{letterFor(last)}</span>
+                <strong>{last}</strong>
+              </div>
+            )
+          )}
           <ol className="recent" aria-label="Previous numbers">
-            {calledList
-              .slice(-RECENT_CALLS - 1, -1)
+            {(rolling ? calledList : calledList.slice(0, -1))
+              .slice(-RECENT_CALLS)
               .reverse()
               .map((n) => (
                 <li key={n}>
@@ -272,9 +295,9 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
         </p>
       )}
 
-      {roundStarted && !roundOver && calledList.length === 0 && (
+      {roundStarted && !roundOver && !rolling && calledList.length === 0 && (
         <p className="hint" style={{ textAlign: 'center', fontWeight: 'bold' }}>
-          {isGameMaster ? 'Draw the first ball with Next ball, or switch on Continuous draw.' : 'Waiting for the first ball…'}
+          {isGameMaster ? 'Press Next ball to roll the first ball, then Stop to land it. Or switch on Continuous draw.' : 'Waiting for the first ball…'}
         </p>
       )}
 
@@ -291,7 +314,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
 
       {!isGameMaster && cells && (
         <>
-          <BingoCard cells={cells} marked={marked} onToggle={roundStarted && !roundOver ? toggle : undefined} />
+          <BingoCard cells={cells} marked={marked} called={calledSet} onToggle={roundStarted && !roundOver ? toggle : undefined} />
           <div className="actions" style={{ justifyContent: 'center' }}>
             <button type="button" className="primary bingo-call" disabled={!canClaim} onClick={() => void claim()}>
               BINGO!
@@ -299,7 +322,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
           </div>
           {roundStarted && !roundOver && !locked && (
             <p className="hint" style={{ textAlign: 'center' }}>
-              Tap the squares on your card as numbers are called to mark them. Attempts left: {attemptsLeft} of {maxAttempts}. A false BINGO deducts points.
+              Tap a square to mark it: green if its ball is out, red if not yet. Attempts left: {attemptsLeft} of {maxAttempts}. A false BINGO deducts points.
             </p>
           )}
         </>
@@ -309,18 +332,24 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
 
       {isGameMaster && roundStarted && !roundOver && (
         <div className="actions" style={{ justifyContent: 'center' }}>
-          <button
-            type="button"
-            className="primary"
-            disabled={noMoreBalls}
-            onClick={() => void run(() => drawBall(sessionState.code))}
-          >
-            Next ball
-          </button>
+          {rolling ? (
+            <button type="button" className="primary stop-roll" onClick={() => void run(() => stopBall(sessionState.code))}>
+              Stop
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={noMoreBalls || auto}
+              onClick={() => void run(() => rollBall(sessionState.code))}
+            >
+              Next ball
+            </button>
+          )}
           <button
             type="button"
             aria-pressed={auto}
-            disabled={noMoreBalls && !auto}
+            disabled={rolling || (noMoreBalls && !auto)}
             onClick={() => void run(() => setAutoDraw(sessionState.code, !auto))}
           >
             {auto ? 'Pause continuous draw' : 'Continuous draw'}

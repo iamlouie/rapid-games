@@ -123,6 +123,8 @@ export interface SessionGameState {
   called?: number[]
   /** Whether Bingo balls are being drawn continuously. */
   auto?: boolean
+  /** A ball is rolling and has not landed yet (Bingo). */
+  rolling?: boolean
   currentRound?: number
   sessionEnded?: boolean
   finished?: boolean

@@ -359,10 +359,22 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     return { gameInstanceId: session.gameInstanceId, round: state.currentRound }
   }
 
-  app.post('/api/sessions/:code/bingo/draw', requireHost, limiter(60_000, 120), (req, res, next) => {
+  // Manual draw is two steps so the ball can roll for suspense: roll starts it, stop lands the next ball.
+  app.post('/api/sessions/:code/bingo/roll', requireHost, limiter(60_000, 120), (req, res, next) => {
     try {
       const r = runningBingoRound(req, res)
-      if (r) res.json({ drawn: bingoStore.draw(r.gameInstanceId, r.round) })
+      if (!r) return
+      bingoStore.startRoll(r.gameInstanceId, r.round)
+      res.json({ rolling: true })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/bingo/stop', requireHost, limiter(60_000, 120), (req, res, next) => {
+    try {
+      const r = runningBingoRound(req, res)
+      if (r) res.json({ drawn: bingoStore.stopRoll(r.gameInstanceId, r.round) })
     } catch (e) {
       next(e)
     }

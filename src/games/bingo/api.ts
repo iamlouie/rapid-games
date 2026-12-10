@@ -51,9 +51,13 @@ async function send<T>(url: string, init?: RequestInit): Promise<T> {
 const post = <T>(url: string, body: unknown) =>
   send<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 
-/** Game Master: draws the next ball. */
-export const drawBall = (code: string) =>
-  send<{ drawn: number }>(`/api/sessions/${code}/bingo/draw`, { method: 'POST', headers: hostHeaders(code) })
+/** Game Master: starts rolling the next ball. */
+export const rollBall = (code: string) =>
+  send<{ rolling: boolean }>(`/api/sessions/${code}/bingo/roll`, { method: 'POST', headers: hostHeaders(code) })
+
+/** Game Master: stops the roll; the server lands the next ball. */
+export const stopBall = (code: string) =>
+  send<{ drawn: number }>(`/api/sessions/${code}/bingo/stop`, { method: 'POST', headers: hostHeaders(code) })
 
 /** Game Master: turns continuous draw on or off. */
 export const setAutoDraw = (code: string, on: boolean) =>

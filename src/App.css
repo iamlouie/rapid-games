@@ -1165,6 +1165,12 @@ input {
   border-color: #0f5c27;
 }
 
+.bingo-cell.early {
+  color: #fff;
+  background: #c62828;
+  border-color: #8e0000;
+}
+
 .bingo-cell.free {
   font-size: 0.8rem;
 }
@@ -1223,6 +1229,36 @@ input {
   to {
     transform: none;
   }
+}
+
+.ball.rolling {
+  animation: ball-shake 0.3s linear infinite;
+  box-shadow: 0 0 22px 6px rgba(224, 57, 74, 0.55);
+}
+
+@keyframes ball-shake {
+  0% {
+    transform: translate(0, 0) rotate(0);
+  }
+  25% {
+    transform: translate(-4px, 3px) rotate(-8deg);
+  }
+  50% {
+    transform: translate(3px, -3px) rotate(6deg);
+  }
+  75% {
+    transform: translate(4px, 3px) rotate(-5deg);
+  }
+  100% {
+    transform: translate(0, 0) rotate(0);
+  }
+}
+
+.stop-roll {
+  min-width: 8rem;
+  background: #c62828;
+  border-color: #8e0000;
+  box-shadow: 0 4px 0 #8e0000;
 }
 
 .ball span {

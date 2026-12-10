@@ -95,10 +95,11 @@ export class BingoStore {
     const rounds = level.patterns.map((pattern) => ({
       pattern,
       order: shuffled(range(MAX_NUMBER).map((i) => i + 1), Math.random),
-      // Balls drawn so far; continuous draw adds one every callMs until `stopped`.
+      // Balls drawn so far; continuous draw adds one every callMs until `stopped`. `rolling` is a manual draw in progress.
       count: 0,
       auto: false,
       nextAt: 0,
+      rolling: false,
       stopped: false,
     }))
     const id = randomUUID()
@@ -190,14 +191,24 @@ export class BingoStore {
     if (round.count >= MAX_NUMBER) round.auto = false
   }
 
-  /** The Game Master draws the next ball by hand; continuous draw, if on, restarts its pace from here. */
-  draw(id, index) {
+  /** The Game Master starts rolling the next ball by hand. Nothing is drawn, so nobody can see the number yet. */
+  startRoll(id, index) {
     const round = this.round(id, index)
     this.advance(id, round)
     if (round.stopped) throw httpError(409, 'Round is over')
+    if (round.auto) throw httpError(409, 'Pause continuous draw first')
+    if (round.rolling) throw httpError(409, 'Already rolling')
     if (round.count >= MAX_NUMBER) throw httpError(409, 'Every number has been called')
+    round.rolling = true
+  }
+
+  /** Stopping the roll lands the next ball from the server's shuffled order. */
+  stopRoll(id, index) {
+    const round = this.round(id, index)
+    if (round.stopped) throw httpError(409, 'Round is over')
+    if (!round.rolling) throw httpError(409, 'Not rolling')
+    round.rolling = false
     round.count += 1
-    if (round.auto) round.nextAt = Date.now() + LEVELS[this.get(id).difficulty].callMs
     return round.count
   }
 
@@ -207,6 +218,7 @@ export class BingoStore {
     this.advance(id, round)
     if (round.stopped) throw httpError(409, 'Round is over')
     if (on && !round.auto) {
+      if (round.rolling) throw httpError(409, 'Stop the roll first')
       if (round.count >= MAX_NUMBER) throw httpError(409, 'Every number has been called')
       round.auto = true
       round.nextAt = Date.now()
@@ -221,6 +233,7 @@ export class BingoStore {
     this.advance(id, round)
     round.stopped = true
     round.auto = false
+    round.rolling = false
   }
 
   /** Public view of the draw. A round that is over takes no more balls. */
@@ -228,7 +241,7 @@ export class BingoStore {
     const round = this.round(id, index)
     if (over) this.stop(id, index)
     this.advance(id, round)
-    return { called: round.order.slice(0, round.count), auto: round.auto }
+    return { called: round.order.slice(0, round.count), auto: round.auto, rolling: round.rolling }
   }
 
   /** A claim is valid when the player's own card completes the round's pattern with the balls drawn so far. */
