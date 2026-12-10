@@ -94,6 +94,17 @@ describe('find the number sums', () => {
 describe('find the number sessions', () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it('starts session codes with a word for the game that was chosen', async () => {
+    const prefixes = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER' }
+    // Several of each, since the prefix used to depend on how many sessions already existed.
+    for (let i = 0; i < 4; i++) {
+      for (const [gameId, prefix] of Object.entries(prefixes)) {
+        const { body } = await request(app).post('/api/sessions').send({ gameId, difficulty: 'easy' })
+        expect(body.code).toMatch(new RegExp(`^${prefix}-[A-Z0-9]{4}$`))
+      }
+    }
+  })
+
   async function startSession(difficulty) {
     const { body } = await request(app).post('/api/sessions').send({ gameId: 'find-number', difficulty })
     const host = { 'X-Host-Token': body.hostToken }

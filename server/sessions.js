@@ -8,6 +8,7 @@ const MAX_CLUES = 3
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
 const DEFAULT_TIMING = { roundSeconds: ROUND_SECONDS, maxClues: MAX_CLUES }
+const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER' }
 // Points range per clue level. The bands never overlap, so an answer with fewer clues always
 // scores higher than any answer after another clip is unlocked, even though the clock restarts.
 export const CLUE_BANDS = [
@@ -39,7 +40,7 @@ export class SessionStore {
   }
 
   createSession(gameId, difficulty) {
-    const code = this.generateCode()
+    const code = this.generateCode(gameId)
     const sessionId = code.toLowerCase()
     const hostToken = randomUUID()
     this.sessions.set(sessionId, {
@@ -92,11 +93,15 @@ export class SessionStore {
     return createHash('sha256').update(`${sessionId}:${playerId}`).digest('hex').slice(0, 12)
   }
 
-  generateCode() {
-    const games = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS' }
-    const game = games[this.sessions.size % 2 === 0 ? 'christmas-song' : 'word-scramble'] || 'GAME'
-    const suffix = Math.random().toString(36).substring(2, 6).toUpperCase()
-    return `${game}-${suffix}`
+  /** Codes start with a word for the game, e.g. NUMBER-AB12, and are regenerated if one is already taken. */
+  generateCode(gameId) {
+    const prefix = CODE_PREFIXES[gameId] ?? 'GAME'
+    let code
+    do {
+      const suffix = Math.random().toString(36).substring(2, 6).toUpperCase().padEnd(4, '0')
+      code = `${prefix}-${suffix}`
+    } while (this.sessions.has(code.toLowerCase()))
+    return code
   }
 
   joinSession(code, name) {
