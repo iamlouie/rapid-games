@@ -5,6 +5,7 @@ import { saveScore } from '../../leaderboard'
 import type { SessionState } from '../../sessionHooks'
 import {
   DIFFICULTY_CONFIG,
+  LETTER_MODE,
   createGame,
   guess as apiGuess,
   hint as apiHint,
@@ -38,6 +39,7 @@ const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Something went
 
 interface SoloRoundProps {
   gameId: string
+  difficulty: Difficulty
   round: RoundData
   total: number
   timeLimit: number
@@ -47,7 +49,7 @@ interface SoloRoundProps {
 }
 
 /** One word of a solo game. The server records its own start time for scoring; this countdown only drives the display. */
-function SoloRound({ gameId, round, total, timeLimit, score, onResolved, onNext }: SoloRoundProps) {
+function SoloRound({ gameId, difficulty, round, total, timeLimit, score, onResolved, onNext }: SoloRoundProps) {
   const [answer, setAnswer] = useState('')
   const [hint, setHint] = useState(round.hint)
   const [hints, setHints] = useState({ used: 0, max: 3 })
@@ -197,6 +199,7 @@ function SoloRound({ gameId, round, total, timeLimit, score, onResolved, onNext 
         disabled={solved || remaining === 0}
         busy={busy}
         inputRef={inputRef}
+        mode={LETTER_MODE[difficulty]}
       >
         <button type="button" onClick={() => void requestHint()} disabled={busy || solved || hints.used >= hints.max}>
           <Icon name="lightBulb" size={20} /> Hint ({hints.max - hints.used} left)
@@ -322,6 +325,7 @@ function WordScrambleSolo({ participant }: { participant?: string }) {
         <SoloRound
           key={`${game.gameId}-${round.index}`}
           gameId={game.gameId}
+          difficulty={game.difficulty}
           round={round}
           total={game.total}
           timeLimit={game.timeLimit}

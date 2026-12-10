@@ -612,6 +612,17 @@ button.primary:hover:not(:disabled) {
   transform: translateY(4px);
 }
 
+/* Hard level: letters are covered for a moment before they reappear re-shuffled. */
+.tile.concealed,
+.tile.concealed:disabled {
+  opacity: 1;
+  transform: none;
+  background: #d6dcea;
+  border-color: #5a6475;
+  color: #5a6475;
+  box-shadow: 0 4px 0 #5a6475;
+}
+
 .hint-line {
   text-align: center;
   font-size: 1.3rem;

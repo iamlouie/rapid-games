@@ -2,9 +2,14 @@ export type Difficulty = 'easy' | 'medium' | 'hard'
 
 export const DIFFICULTY_CONFIG: Record<Difficulty, { label: string; multiplier: number; description: string }> = {
   easy: { label: 'Easy', multiplier: 1, description: 'Short 4-5 letter words. 45 seconds each.' },
-  medium: { label: 'Medium', multiplier: 2, description: '6-8 letter words. 60 seconds each.' },
-  hard: { label: 'Hard', multiplier: 3, description: 'Long 9-13 letter words. 75 seconds each.' },
+  medium: { label: 'Medium', multiplier: 2, description: '6-8 letter words. Letters re-shuffle every 3 seconds. 60 seconds each.' },
+  hard: { label: 'Hard', multiplier: 3, description: 'Long 9-13 letter words. Letters re-shuffle and hide briefly. 75 seconds each.' },
 }
+
+/** How the letter tiles behave: stay put, re-shuffle by themselves, or also hide and reappear. */
+export type LetterMode = 'still' | 'shuffle' | 'shuffle-hide'
+
+export const LETTER_MODE: Record<Difficulty, LetterMode> = { easy: 'still', medium: 'shuffle', hard: 'shuffle-hide' }
 
 export interface RoundData {
   index: number

@@ -4,7 +4,7 @@ import { Icon, type IconName } from '../../Icon'
 import { advanceRound, endSession, revealSessionAnswer, startSessionGame, startSessionRound, submitSessionGuess, unlockSessionClue } from '../../sessions'
 import { CluePanel, Standings } from '../../sessionKit'
 import { signed, useLiveSession, useSharedGame, type LiveSession, type SessionState } from '../../sessionHooks'
-import { DIFFICULTY_CONFIG, type Difficulty, type SessionGame, type SessionRound as SessionRoundData } from './api'
+import { DIFFICULTY_CONFIG, LETTER_MODE, type Difficulty, type SessionGame, type SessionRound as SessionRoundData } from './api'
 import { LetterPad } from './LetterPad'
 
 const MAX_CLUES = 3
@@ -34,6 +34,7 @@ function LevelPicker({ onPick, disabled }: { onPick: (d: Difficulty) => void; di
 
 interface RoundProps {
   round: SessionRoundData
+  difficulty: Difficulty
   index: number
   total: number
   isLast: boolean
@@ -43,7 +44,7 @@ interface RoundProps {
 }
 
 /** One multiplayer word. Timing, clues, attempts and points are all decided by the server. */
-function SessionRound({ round, index, total, isLast, isGameMaster, sessionState, live }: RoundProps) {
+function SessionRound({ round, difficulty, index, total, isLast, isGameMaster, sessionState, live }: RoundProps) {
   const session = live.state
   const [answer, setAnswer] = useState('')
   const [outcome, setOutcome] = useState<Outcome | null>(null)
@@ -244,6 +245,7 @@ function SessionRound({ round, index, total, isLast, isGameMaster, sessionState,
           busy={busy}
           readOnly={isGameMaster || !!mine || roundOver}
           inputRef={inputRef}
+          mode={LETTER_MODE[difficulty]}
         />
       )}
 
@@ -373,6 +375,7 @@ function WordScrambleSession({ sessionState }: { sessionState: SessionState }) {
         <SessionRound
           key={`${game.gameId}-${index}`}
           round={game.rounds[index]}
+          difficulty={game.difficulty}
           index={index}
           total={total}
           isLast={index + 1 >= total}
