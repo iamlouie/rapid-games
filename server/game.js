@@ -70,14 +70,19 @@ export class GameStore {
     this.sweep()
     if (this.games.size >= MAX_GAMES) throw Object.assign(new Error('Server busy'), { status: 503 })
 
-    const candidates = shuffle(CATALOG[difficulty]).slice(0, ROUNDS_PER_GAME + 2)
-    const settled = await Promise.allSettled(candidates.map((s) => this.resolvePreview(s.query)))
+    // Some previews are unavailable, so keep drawing from the shuffled pool until the game has a full set of rounds.
+    const pool = shuffle(CATALOG[difficulty])
     const rounds = []
-    settled.forEach((r, i) => {
-      if (r.status === 'fulfilled' && rounds.length < ROUNDS_PER_GAME) {
-        rounds.push({ song: candidates[i], previewUrl: r.value, wrong: 0, clueFloor: 1, done: false })
-      }
-    })
+    for (let next = 0; next < pool.length && rounds.length < ROUNDS_PER_GAME; ) {
+      const batch = pool.slice(next, next + (ROUNDS_PER_GAME - rounds.length) + 2)
+      next += batch.length
+      const settled = await Promise.allSettled(batch.map((s) => this.resolvePreview(s.query)))
+      settled.forEach((r, i) => {
+        if (r.status === 'fulfilled' && rounds.length < ROUNDS_PER_GAME) {
+          rounds.push({ song: batch[i], previewUrl: r.value, wrong: 0, clueFloor: 1, done: false })
+        }
+      })
+    }
     if (rounds.length === 0) throw Object.assign(new Error('Music service unavailable'), { status: 502 })
 
     const id = randomUUID()

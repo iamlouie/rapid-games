@@ -49,6 +49,18 @@ describe('API', () => {
     expect(res.body.rounds.every((r) => r.choices.length === 4)).toBe(true)
   })
 
+  it('always builds 10 rounds, drawing replacements when some previews are unavailable', async () => {
+    const failing = new Set(CATALOG.easy.slice(0, 8).map((s) => s.query))
+    const resolver = async (q) => {
+      if (failing.has(q)) throw new Error('No preview found')
+      return fakeResolver(q)
+    }
+    for (const difficulty of ['easy', 'medium', 'hard']) {
+      const res = await newGame(createApp({ resolvePreview: resolver }), difficulty)
+      expect(res.body.rounds).toHaveLength(10)
+    }
+  })
+
   it('rejects invalid difficulty and guesses', async () => {
     const app = createApp({ resolvePreview: fakeResolver })
     expect((await newGame(app, 'nightmare')).status).toBe(400)

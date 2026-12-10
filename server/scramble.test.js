@@ -53,6 +53,14 @@ describe('scramble API', () => {
     expect((await api(`/games/${gameId}/next`)).status).toBe(409)
   })
 
+  it('keeps 20 distinct words per level, with no two sharing the same letters, and plays 10 rounds', async () => {
+    for (const [difficulty, words] of Object.entries(WORDS)) {
+      expect(new Set(words.map((w) => sorted(w.word))).size).toBe(20)
+      expect(words).toHaveLength(20)
+      expect((await api('/games', { difficulty })).body.total).toBe(10)
+    }
+  })
+
   it('requires resolving a round before next, and skip reveals the word', async () => {
     const { body } = await api('/games', { difficulty: 'medium' })
     expect((await api(`/games/${body.gameId}/next`)).status).toBe(409)
