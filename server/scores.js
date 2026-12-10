@@ -26,6 +26,7 @@ export class ScoresStore {
       byGame: {
         'christmas-song': games.filter((s) => s.game === 'christmas-song'),
         'word-scramble': games.filter((s) => s.game === 'word-scramble'),
+        'find-number': games.filter((s) => s.game === 'find-number'),
       },
     }
   }

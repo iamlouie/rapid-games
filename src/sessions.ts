@@ -133,6 +133,8 @@ export interface SessionGameState {
   /** Category of the answer; only present once clue 2 is unlocked. */
   theme?: string
   roundSeconds?: number
+  /** How many clue stages a round has; games without clues report 1. */
+  maxClues?: number
   serverNow?: number
   roundOver?: boolean
   answered?: number
@@ -218,7 +220,7 @@ export async function saveSessionScore(
   code: string,
   playerId: string,
   name: string,
-  game: 'christmas-song' | 'word-scramble',
+  game: 'christmas-song' | 'word-scramble' | 'find-number',
   score: number,
   maxScore: number,
   correct: number,

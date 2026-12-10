@@ -4,6 +4,7 @@ import { Icon } from '../Icon'
 import { getSessionParticipants, startSessionGame, getSessionGameState, watchSession } from '../sessions'
 import { startPolling } from '../polling'
 import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
+import { GAMES } from '../games/registry'
 
 interface SessionPlayerState {
   code: string
@@ -121,18 +122,16 @@ function SessionView() {
     )
   }
 
-  const GAMES: Record<string, { title: string; icon: string }> = {
-    'christmas-song': { title: 'Jingle Guess', icon: 'christmasTree' },
-    'word-scramble': { title: 'Word Scramble', icon: 'lightBulb' },
-  }
-  const game = GAMES[playerState.gameId] || { title: 'Game', icon: 'gameDie' }
+  const gameDef = GAMES.find((g) => g.id === playerState.gameId)
+  const game = { title: gameDef?.title ?? 'Game', icon: gameDef?.icon ?? 'gameDie' }
+  const levels = gameDef?.levels ?? DIFFICULTY_CONFIG
 
   return (
     <div className="session">
       <header className="session-header">
         <div>
           <h1>
-            <Icon name={game.icon as any} size={32} /> {game.title}
+            <Icon name={game.icon} size={32} /> {game.title}
           </h1>
           <p className="session-code">Code: {code}</p>
           {isGameMaster && !changingDifficulty && (
@@ -192,8 +191,8 @@ function SessionView() {
                   <Icon name={d === 'easy' ? 'wrappedGift' : d === 'medium' ? 'bell' : 'crown'} size={48} />
                 </span>
                 <span className="level-text">
-                  <strong>{DIFFICULTY_CONFIG[d].label}</strong>
-                  <span>{DIFFICULTY_CONFIG[d].description}</span>
+                  <strong>{levels[d].label}</strong>
+                  <span>{levels[d].description}</span>
                 </span>
               </button>
             ))}

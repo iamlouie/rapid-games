@@ -11,6 +11,7 @@ import glowingStar from '@iconify-icons/fluent-emoji-flat/glowing-star'
 import handRaised from '@iconify-icons/fluent-emoji-flat/raised-hand'
 import inputLetters from '@iconify-icons/fluent-emoji-flat/input-latin-uppercase'
 import lightBulb from '@iconify-icons/fluent-emoji-flat/light-bulb'
+import magnifier from '@iconify-icons/fluent-emoji-flat/magnifying-glass-tilted-left'
 import musicalNotes from '@iconify-icons/fluent-emoji-flat/musical-notes'
 import partyPopper from '@iconify-icons/fluent-emoji-flat/party-popper'
 import pauseButton from '@iconify-icons/fluent-emoji-flat/pause-button'
@@ -39,6 +40,7 @@ const ICONS = {
   handRaised,
   inputLetters,
   lightBulb,
+  magnifier,
   musicalNotes,
   partyPopper,
   pauseButton,

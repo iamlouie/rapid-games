@@ -11,6 +11,7 @@ import { GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
 import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
+import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -28,6 +29,7 @@ function parseRound(req) {
 export function createApp({ resolvePreview = defaultResolver } = {}) {
   const store = new GameStore(resolvePreview)
   const scrambleStore = new ScrambleStore()
+  const findNumberStore = new FindNumberStore()
   const scoresStore = new ScoresStore()
   const sessionStore = new SessionStore()
   const app = express()
@@ -49,7 +51,18 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       isValidGuess: (guess) => /^[A-Za-z]{1,20}$/.test(guess.trim()),
       isCorrect: (id, round, guess) => scrambleStore.isCorrect(id, round, guess),
     },
+    'find-number': {
+      create: (difficulty) => findNumberStore.createShared(difficulty),
+      answer: (id, round) => findNumberStore.answer(id, round),
+      size: (id) => findNumberStore.size(id),
+      // A guess is the number the player tapped.
+      isValidGuess: (guess) => /^\d{1,3}$/.test(guess.trim()),
+      isCorrect: (id, round, guess) => findNumberStore.isCorrect(id, round, guess),
+      // One stage per round whose length is the level's own time limit; there are no clues to unlock.
+      timing: (difficulty) => ({ roundSeconds: LEVELS[difficulty].seconds, maxClues: 1 }),
+    },
   }
+  const GAME_IDS = Object.keys(sessionGames)
 
   // Behind a reverse proxy every request would otherwise share the proxy's IP and one rate-limit bucket.
   const proxyHops = Number(process.env.TRUST_PROXY) || (process.env.RAILWAY_ENVIRONMENT ? 1 : 0)
@@ -142,6 +155,8 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   app.use('/api', limiter(60_000, 300))
   app.post('/api/scramble/games', limiter(60_000, 20))
   app.use('/api/scramble', createScrambleRouter(scrambleStore))
+  app.post('/api/findnumber/games', limiter(60_000, 20))
+  app.use('/api/findnumber', createFindNumberRouter(findNumberStore))
 
   app.get('/api/leaderboard', (req, res) => {
     res.json(scoresStore.getLeaderboard(20))
@@ -169,7 +184,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   app.post('/api/sessions', express.json({ limit: '1kb' }), limiter(60_000, 20), (req, res, next) => {
     try {
       const { gameId, difficulty } = req.body ?? {}
-      if (!['christmas-song', 'word-scramble'].includes(gameId)) {
+      if (!GAME_IDS.includes(gameId)) {
         return res.status(400).json({ error: 'Invalid game' })
       }
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
@@ -204,7 +219,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const sessionId = req.params.code.toLowerCase()
       if (typeof playerId !== 'string' || !playerId.trim()) return res.status(400).json({ error: 'Invalid playerId' })
       if (typeof name !== 'string' || !name.trim() || name.length > 100) return res.status(400).json({ error: 'Invalid name' })
-      if (!['christmas-song', 'word-scramble'].includes(game)) return res.status(400).json({ error: 'Invalid game' })
+      if (!GAME_IDS.includes(game)) return res.status(400).json({ error: 'Invalid game' })
       if (!Number.isInteger(score) || !Number.isInteger(maxScore) || score < 0 || maxScore <= 0) {
         return res.status(400).json({ error: 'Invalid score' })
       }
@@ -234,7 +249,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
       const adapter = sessionGames[session.gameId]
       // One shared game keeps every player's rounds and answers identical.
-      sessionStore.setGame(sessionId, await adapter.create(difficulty))
+      sessionStore.setGame(sessionId, await adapter.create(difficulty), adapter.timing?.(difficulty))
       sessionStore.startGame(sessionId)
       res.json({ started: true })
     } catch (e) {
@@ -406,7 +421,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     try {
       const { name, game, score, maxScore, correct, total } = req.body ?? {}
       if (typeof name !== 'string' || !name.trim() || name.length > 100) return res.status(400).json({ error: 'Invalid name' })
-      if (!['christmas-song', 'word-scramble'].includes(game)) return res.status(400).json({ error: 'Invalid game' })
+      if (!GAME_IDS.includes(game)) return res.status(400).json({ error: 'Invalid game' })
       if (!Number.isInteger(score) || !Number.isInteger(maxScore) || score < 0 || maxScore <= 0) {
         return res.status(400).json({ error: 'Invalid score' })
       }

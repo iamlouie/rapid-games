@@ -940,6 +940,103 @@ input {
   }
 }
 
+/* Find the Number: the numbers are scattered over a play area that is landscape on wide screens and portrait on phones. */
+.number-field {
+  position: relative;
+  container-type: inline-size;
+  width: min(100%, 90vh);
+  aspect-ratio: 4 / 3;
+  margin: 12px auto;
+  background: #f4f8ff;
+  border: 3px dashed #9db8f0;
+  border-radius: 16px;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+@media (max-width: 600px) {
+  .number-field {
+    aspect-ratio: 3 / 4;
+  }
+}
+
+.field-num {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  box-shadow: none;
+  font-family: 'Segoe Print', 'Comic Sans MS', 'Bradley Hand', cursive, system-ui;
+  font-weight: 700;
+  line-height: 1;
+  transition: left 0.45s ease, top 0.45s ease, background 0.15s;
+}
+
+.field-num span {
+  display: block;
+  pointer-events: none;
+}
+
+.field-num:hover:not(:disabled) {
+  background: rgba(21, 101, 192, 0.14);
+  transform: none;
+  box-shadow: none;
+}
+
+.field-num:active:not(:disabled) {
+  background: rgba(21, 101, 192, 0.3);
+  transform: none;
+  box-shadow: none;
+}
+
+.field-num:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.field-num.found,
+.field-num.found:disabled {
+  opacity: 1;
+  background: #fff4cc;
+  outline: 4px solid #1a7f37;
+  outline-offset: -4px;
+}
+
+/* The number the player has to find. */
+.target {
+  margin: 8px 0;
+  text-align: center;
+  font-weight: 800;
+  color: #0b1d3a;
+}
+
+.target strong {
+  display: inline-block;
+  min-width: 2.2em;
+  padding: 0 0.3em;
+  margin-inline: 0.2em;
+  font-size: clamp(2rem, 10vw, 3.4rem);
+  line-height: 1.2;
+  color: #fff;
+  background: linear-gradient(#d12a3a, #a51a28);
+  border-radius: 16px;
+  border: 3px solid #7d1019;
+  white-space: nowrap;
+}
+
+.target-sub {
+  display: block;
+  margin-top: 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #3a4256;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

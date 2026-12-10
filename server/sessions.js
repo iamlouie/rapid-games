@@ -7,6 +7,7 @@ const GUESS_GRACE_MS = 3000
 const MAX_CLUES = 3
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
+const DEFAULT_TIMING = { roundSeconds: ROUND_SECONDS, maxClues: MAX_CLUES }
 // Points range per clue level. The bands never overlap, so an answer with fewer clues always
 // scores higher than any answer after another clip is unlocked, even though the clock restarts.
 export const CLUE_BANDS = [
@@ -64,12 +65,18 @@ export class SessionStore {
     return a.length === b.length && timingSafeEqual(a, b)
   }
 
-  /** Attaches the single server-built game every player in the session plays. */
-  setGame(sessionId, game) {
+  /** Attaches the single server-built game every player in the session plays, with its clock settings. */
+  setGame(sessionId, game, timing = DEFAULT_TIMING) {
     const session = this.sessions.get(sessionId)
     session.gameInstanceId = game.gameId
     session.difficulty = game.difficulty
     session.game = game
+    session.timing = timing
+  }
+
+  /** Seconds each clue stage lasts and how many stages a round has; games without clues use a single stage. */
+  timingOf(sessionId) {
+    return this.sessions.get(sessionId)?.timing ?? DEFAULT_TIMING
   }
 
   setDifficulty(sessionId, difficulty) {
@@ -133,7 +140,7 @@ export class SessionStore {
   /** Unlocking a longer clip gives players a fresh clock, and the speed bonus restarts for that clue level. */
   unlockClue(sessionId) {
     const state = this.syncClock(sessionId)
-    if (!state.started || state.finished || state.answerRevealed || state.clues >= MAX_CLUES) return state
+    if (!state.started || state.finished || state.answerRevealed || state.clues >= this.timingOf(sessionId).maxClues) return state
     state.clues += 1
     if (state.roundStartedAt !== null) {
       state.roundStartedAt = Date.now()
@@ -148,15 +155,16 @@ export class SessionStore {
   }
 
   /**
-   * Each clue lasts ROUND_SECONDS. When that time runs out before the last clue, the next clue unlocks on its own
-   * and the clock restarts. Evaluated lazily whenever the round is read, so it needs no background timer.
+   * Each clue lasts one stage (the game's roundSeconds). When that time runs out before the last clue, the next clue
+   * unlocks on its own and the clock restarts. Evaluated lazily whenever the round is read, so it needs no background timer.
    */
   syncClock(sessionId) {
     const state = this.getGameState(sessionId)
     if (!state.started || state.finished || state.answerRevealed || state.roundStartedAt === null) return state
     if (this.allAnswered(sessionId)) return state
-    const stageMs = ROUND_SECONDS * 1000
-    while (state.clues < MAX_CLUES && Date.now() - state.roundStartedAt >= stageMs) {
+    const { roundSeconds, maxClues } = this.timingOf(sessionId)
+    const stageMs = roundSeconds * 1000
+    while (state.clues < maxClues && Date.now() - state.roundStartedAt >= stageMs) {
       state.clues += 1
       state.roundStartedAt += stageMs
       state.fastestMs = null
@@ -169,7 +177,8 @@ export class SessionStore {
     if (state.answerRevealed) return true
     if (state.roundStartedAt === null) return false
     if (this.allAnswered(sessionId)) return true
-    return state.clues >= MAX_CLUES && Date.now() - state.roundStartedAt >= ROUND_SECONDS * 1000
+    const { roundSeconds, maxClues } = this.timingOf(sessionId)
+    return state.clues >= maxClues && Date.now() - state.roundStartedAt >= roundSeconds * 1000
   }
 
   /** Free-text rounds allow several tries; multiple-choice rounds (which carry a choices list) allow one. */
@@ -184,7 +193,7 @@ export class SessionStore {
     const state = this.syncClock(sessionId)
     if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
     if (state.roundStartedAt === null) return 'Round has not started'
-    if (Date.now() - state.roundStartedAt > ROUND_SECONDS * 1000 + GUESS_GRACE_MS) return 'Time is up'
+    if (Date.now() - state.roundStartedAt > this.timingOf(sessionId).roundSeconds * 1000 + GUESS_GRACE_MS) return 'Time is up'
     if (this.roundResults.get(sessionId)?.get(state.currentRound)?.get(playerId)?.done) return 'Already answered'
     return null
   }
@@ -201,7 +210,7 @@ export class SessionStore {
     const { max, min } = CLUE_BANDS[state.clues - 1]
     const elapsed = Math.max(0, Date.now() - state.roundStartedAt)
     if (state.fastestMs === null) state.fastestMs = elapsed
-    const span = ROUND_SECONDS * 1000 - state.fastestMs
+    const span = this.timingOf(sessionId).roundSeconds * 1000 - state.fastestMs
     const lateness = span > 0 ? Math.min(1, Math.max(0, (elapsed - state.fastestMs) / span)) : 1
     return Math.round(max - (max - min) * lateness)
   }
@@ -287,7 +296,8 @@ export class SessionStore {
       finished: state.finished,
       difficulty: session?.difficulty,
       gameId: session?.gameInstanceId ?? null,
-      roundSeconds: ROUND_SECONDS,
+      roundSeconds: this.timingOf(sessionId).roundSeconds,
+      maxClues: this.timingOf(sessionId).maxClues,
       serverNow: Date.now(),
       roundOver,
       answered,

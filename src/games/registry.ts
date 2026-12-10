@@ -1,5 +1,10 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import type { IconName } from '../Icon'
+import { DIFFICULTY_CONFIG as jingleLevels } from './christmas-song/api'
+import { DIFFICULTY_CONFIG as scrambleLevels } from './word-scramble/api'
+import { DIFFICULTY_CONFIG as findNumberLevels } from './find-number/api'
+
+type Difficulty = 'easy' | 'medium' | 'hard'
 
 export interface GameDef {
   /** URL slug; the game is served at /games/<id>. */
@@ -8,6 +13,8 @@ export interface GameDef {
   description: string
   icon: IconName
   tags: string[]
+  /** What each difficulty means in this game; shown wherever the Game Master picks one. */
+  levels: Record<Difficulty, { label: string; description: string }>
   component: LazyExoticComponent<ComponentType<{ participant?: string; sessionState?: any }>>
 }
 
@@ -19,6 +26,7 @@ export const GAMES: GameDef[] = [
     description: 'Listen to short clips and name the Christmas song. Easy, medium and hard levels.',
     icon: 'christmasTree',
     tags: ['Music', 'Solo', 'Easy / Medium / Hard'],
+    levels: jingleLevels,
     component: lazy(() => import('./christmas-song/ChristmasSongGame')),
   },
   {
@@ -27,6 +35,16 @@ export const GAMES: GameDef[] = [
     description: 'Unscramble the letters before the clock runs out. Faster solves and no hints score more.',
     icon: 'inputLetters',
     tags: ['Words', 'Solo', 'Easy / Medium / Hard'],
+    levels: scrambleLevels,
     component: lazy(() => import('./word-scramble/WordScrambleGame')),
+  },
+  {
+    id: 'find-number',
+    title: 'Find the Number',
+    description: 'Numbers are scattered all over the screen. Spot and tap the one you are asked for, as fast as you can.',
+    icon: 'magnifier',
+    tags: ['Numbers', 'Solo', 'Easy / Medium / Hard'],
+    levels: findNumberLevels,
+    component: lazy(() => import('./find-number/FindNumberGame')),
   },
 ]

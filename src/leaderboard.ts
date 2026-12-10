@@ -1,4 +1,4 @@
-export async function saveScore(name: string, game: 'christmas-song' | 'word-scramble', score: number, maxScore: number, correct: number, total: number) {
+export async function saveScore(name: string, game: 'christmas-song' | 'word-scramble' | 'find-number', score: number, maxScore: number, correct: number, total: number) {
   const res = await fetch('/api/scores', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
