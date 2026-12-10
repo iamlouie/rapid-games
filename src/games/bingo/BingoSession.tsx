@@ -144,6 +144,9 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
   const calledSet = useMemo(() => new Set(calledList), [calledList])
   const last = calledList[calledList.length - 1]
   const auto = !!session?.auto
+  // A ball drawn with Next ball rolls in; continuous draw shows balls without animation. The ball already out on load stays still.
+  const [firstBall] = useState(last)
+  const rollIn = !auto && last !== undefined && last !== firstBall
   const me = session?.me
   const roundOver = !!session?.roundOver
   const winners = session?.winners ?? []
@@ -238,7 +241,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
 
       {roundStarted && last !== undefined && (
         <div className="call-area">
-          <div className="ball" role="status" aria-live="polite" aria-label={`Latest number ${letterFor(last)} ${last}`}>
+          <div key={last} className={`ball${rollIn ? ' roll-in' : ''}`} role="status" aria-live="polite" aria-label={`Latest number ${letterFor(last)} ${last}`}>
             <span>{letterFor(last)}</span>
             <strong>{last}</strong>
           </div>
@@ -288,7 +291,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
 
       {!isGameMaster && cells && (
         <>
-          <BingoCard cells={cells} marked={marked} called={calledSet} onToggle={roundStarted && !roundOver ? toggle : undefined} />
+          <BingoCard cells={cells} marked={marked} onToggle={roundStarted && !roundOver ? toggle : undefined} />
           <div className="actions" style={{ justifyContent: 'center' }}>
             <button type="button" className="primary bingo-call" disabled={!canClaim} onClick={() => void claim()}>
               BINGO!
@@ -296,7 +299,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live, c
           </div>
           {roundStarted && !roundOver && !locked && (
             <p className="hint" style={{ textAlign: 'center' }}>
-              Tap numbers as they are called to mark them. Attempts left: {attemptsLeft} of {maxAttempts}. A false BINGO deducts points.
+              Tap the squares on your card as numbers are called to mark them. Attempts left: {attemptsLeft} of {maxAttempts}. A false BINGO deducts points.
             </p>
           )}
         </>

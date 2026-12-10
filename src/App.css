@@ -1159,11 +1159,6 @@ input {
   cursor: default;
 }
 
-.bingo-cell.ready {
-  background: #fff4cc;
-  border-color: #e0a800;
-}
-
 .bingo-cell.on {
   color: #fff;
   background: #1a7f37;
@@ -1210,6 +1205,24 @@ input {
   background: radial-gradient(circle at 30% 30%, #e0394a, #a51a28);
   border: 4px solid #7d1019;
   border-radius: 50%;
+}
+
+.ball.roll-in {
+  animation: ball-roll-in 0.7s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+@keyframes ball-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(-60px) rotate(-300deg) scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(6px) rotate(10deg) scale(1.05);
+  }
+  to {
+    transform: none;
+  }
 }
 
 .ball span {

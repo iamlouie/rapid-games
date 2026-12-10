@@ -4,15 +4,13 @@ interface CardProps {
   cells: number[]
   /** Card positions the player has marked; the free centre is always marked. */
   marked?: ReadonlySet<number>
-  /** Numbers the caller has announced; only these can be marked. */
-  called?: ReadonlySet<number>
   onToggle?: (index: number) => void
   small?: boolean
   label?: string
 }
 
-/** A 5x5 bingo card. With `onToggle` its called squares can be tapped to mark them; without it the card is just shown. */
-export function BingoCard({ cells, marked, called, onToggle, small, label = 'Your bingo card' }: CardProps) {
+/** A 5x5 bingo card. With `onToggle` the player taps any square to mark or unmark it; without it the card is just shown. */
+export function BingoCard({ cells, marked, onToggle, small, label = 'Your bingo card' }: CardProps) {
   return (
     <div className={`bingo-card${small ? ' small' : ''}`} role="group" aria-label={label}>
       {LETTERS.map((l) => (
@@ -23,13 +21,13 @@ export function BingoCard({ cells, marked, called, onToggle, small, label = 'You
       {cells.map((n, i) => {
         const free = i === FREE_INDEX
         const on = free || !!marked?.has(i)
-        const canTap = !!onToggle && !free && !!called?.has(n)
+        const canTap = !!onToggle && !free
         const text = free ? 'Free' : `${letterFor(n)} ${n}`
         return (
           <button
             key={i}
             type="button"
-            className={`bingo-cell${on ? ' on' : ''}${free ? ' free' : ''}${canTap && !on ? ' ready' : ''}`}
+            className={`bingo-cell${on ? ' on' : ''}${free ? ' free' : ''}`}
             disabled={!canTap}
             aria-pressed={on}
             aria-label={`${text}${on ? ', marked' : ''}`}
