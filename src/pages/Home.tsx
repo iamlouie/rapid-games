@@ -9,9 +9,9 @@ function Home() {
       <header className="home-header">
         <div className="header-content">
           <h1 className="header-title">
-            <Icon name="gameDie" size={48} /> Rapid Team Games
+            <Icon name="gameDie" size={48} /> Rapid Cebu Games <Icon name="gameDie" size={48} />
           </h1>
-          <p className="tagline">Pick a game and play with your team</p>
+          <p className="tagline">Pick a game and play</p>
         </div>
 
         <nav className="header-nav">
