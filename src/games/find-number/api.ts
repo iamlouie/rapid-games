@@ -45,7 +45,7 @@ export interface SessionGame {
 }
 
 /** How often the numbers move on their own, per level. Easy and medium stay still until a wrong tap. */
-export const MOVE_EVERY_MS: Record<Difficulty, number | undefined> = { easy: undefined, medium: undefined, hard: 3000 }
+export const MOVE_EVERY_MS: Record<Difficulty, number | undefined> = { easy: undefined, medium: undefined, hard: 6000 }
 
 interface Progress {
   correctCount: number
