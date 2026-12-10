@@ -180,6 +180,16 @@ svg {
   gap: 16px;
 }
 
+/* Cards in the same row share one height, with the call to action on the bottom line, at any zoom level. */
+.game-list > li {
+  display: flex;
+}
+
+.game-list > li > .game-card {
+  flex: 1 1 auto;
+  align-content: space-between;
+}
+
 .game-card {
   display: flex;
   flex-wrap: wrap;
