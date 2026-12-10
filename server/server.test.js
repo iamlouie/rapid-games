@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { CATALOG } from './catalog.js'
 import { isCorrect, maskTitle, scoreFor, shuffle } from './game.js'
 import { WORDS } from './scramble.js'
+import { SessionStore } from './sessions.js'
 
 const fakeResolver = async (q) => `https://audio-ssl.itunes.apple.com/${encodeURIComponent(q)}.m4a`
 
@@ -513,5 +514,47 @@ describe('Word Scramble sessions', () => {
     // Clue 3 band tops out at 30 points.
     expect(right.body.points).toBeLessThanOrEqual(30)
     expect(right.body.points).toBeGreaterThanOrEqual(10)
+  })
+})
+
+describe('ranking players on equal points', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Builds a started round with the given players, each answering after `answerAfterMs` for the same 80 points. */
+  function playRound(answers) {
+    const store = new SessionStore()
+    const { sessionId } = store.createSession('word-scramble', 'easy')
+    const players = Object.fromEntries(answers.map(([name]) => [name, store.joinSession(sessionId, name).playerId]))
+    const t0 = 1_000_000
+    const now = vi.spyOn(Date, 'now').mockReturnValue(t0)
+    store.startGame(sessionId)
+    store.startRound(sessionId)
+    for (const [name, answerAfterMs] of answers) {
+      if (answerAfterMs === null) continue
+      now.mockReturnValue(t0 + answerAfterMs)
+      store.recordGuess(sessionId, players[name], name, true, 80)
+    }
+    return store.getStandings(sessionId)
+  }
+
+  it('puts the faster player first even when the slower one sorts earlier by name', () => {
+    const standings = playRound([
+      ['Amy', 5400],
+      ['Zed', 3100],
+    ])
+    expect(standings.map((s) => [s.name, s.total, s.totalMs])).toEqual([
+      ['Zed', 80, 3100],
+      ['Amy', 80, 5400],
+    ])
+  })
+
+  it('ranks by points first and counts a missed round as the full round length', () => {
+    const standings = playRound([
+      ['Cy', null],
+      ['Bea', 20000],
+    ])
+    expect(standings.map((s) => s.name)).toEqual(['Bea', 'Cy'])
+    // A missed round counts as the full round length (30s per clue stage, 3 stages).
+    expect(standings[1].totalMs).toBe(90_000)
   })
 })

@@ -108,6 +108,8 @@ export interface Standing {
   answered: boolean
   attempts: number
   total: number
+  /** Total response time in milliseconds (missed rounds count in full); ranks players on equal points. */
+  totalMs: number
   correct: number
 }
 

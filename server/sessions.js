@@ -22,6 +22,8 @@ const freshGameState = () => ({
   startedAt: null,
   currentRound: 0,
   roundStartedAt: null,
+  // When the round first began. Unlike roundStartedAt it is never moved by clue stages, so it measures true response time.
+  roundOriginAt: null,
   fastestMs: null,
   clues: 1,
   answerRevealed: null,
@@ -138,7 +140,7 @@ export class SessionStore {
   startRound(sessionId) {
     const state = this.getGameState(sessionId)
     if (!state.started || state.finished || state.sessionEnded) return state
-    if (state.roundStartedAt === null) state.roundStartedAt = Date.now()
+    if (state.roundStartedAt === null) state.roundStartedAt = state.roundOriginAt = Date.now()
     return state
   }
 
@@ -231,16 +233,19 @@ export class SessionStore {
    * Returns the round's net points and how many attempts remain.
    */
   recordGuess(sessionId, playerId, name, correct, points) {
-    const { currentRound } = this.getGameState(sessionId)
+    const state = this.getGameState(sessionId)
+    const { currentRound } = state
     if (!this.roundResults.has(sessionId)) this.roundResults.set(sessionId, new Map())
     const rounds = this.roundResults.get(sessionId)
     if (!rounds.has(currentRound)) rounds.set(currentRound, new Map())
     const results = rounds.get(currentRound)
 
-    const entry = results.get(playerId) ?? { points: 0, penalty: 0, correct: false, attempts: 0, done: false }
+    const entry = results.get(playerId) ?? { points: 0, penalty: 0, correct: false, attempts: 0, done: false, answeredMs: null }
     entry.points += points
     if (!correct) entry.penalty += -points
     entry.attempts += 1
+    // Response time of the correct answer, kept to rank players who finish on equal points.
+    if (correct && !entry.correct && state.roundOriginAt !== null) entry.answeredMs = Date.now() - state.roundOriginAt
     entry.correct = entry.correct || correct
     const attemptsLeft = Math.max(0, this.maxAttempts(sessionId) - entry.attempts)
     entry.done = entry.correct || attemptsLeft === 0
@@ -250,10 +255,14 @@ export class SessionStore {
     return { roundPoints: entry.points, attemptsLeft }
   }
 
-  /** Per-player points for the active round plus running totals, best first. */
+  /** Per-player points for the active round plus running totals, best first. Equal points are ranked by total response time. */
   getStandings(sessionId) {
     const state = this.getGameState(sessionId)
     const rounds = this.roundResults.get(sessionId) ?? new Map()
+    const { roundSeconds, maxClues } = this.timingOf(sessionId)
+    // A round without a correct answer counts as its full length, so skipping rounds never looks "fast".
+    const missedMs = roundSeconds * maxClues * 1000
+    const roundsPlayed = state.currentRound + (state.finished || state.roundStartedAt !== null ? 1 : 0)
     const rows = this.getParticipants(sessionId).map((p) => {
       let total = 0
       let correct = 0
@@ -263,6 +272,10 @@ export class SessionStore {
           total += r.points
           if (r.correct) correct += 1
         }
+      }
+      let totalMs = 0
+      for (let round = 0; round < roundsPlayed; round++) {
+        totalMs += rounds.get(round)?.get(p.playerId)?.answeredMs ?? missedMs
       }
       const current = rounds.get(state.currentRound)?.get(p.playerId)
       return {
@@ -274,10 +287,11 @@ export class SessionStore {
         answered: current?.done ?? false,
         attempts: current?.attempts ?? 0,
         total,
+        totalMs,
         correct,
       }
     })
-    return rows.sort((a, b) => b.total - a.total || b.roundPoints - a.roundPoints || a.name.localeCompare(b.name))
+    return rows.sort((a, b) => b.total - a.total || a.totalMs - b.totalMs || b.roundPoints - a.roundPoints || a.name.localeCompare(b.name))
   }
 
   /** Snapshot polled by clients; standings are withheld until the round has ended so nobody sees others' results early. */
@@ -431,6 +445,7 @@ export class SessionStore {
     }
     state.answerRevealed = null
     state.roundStartedAt = null
+    state.roundOriginAt = null
     state.fastestMs = null
     state.clues = 1
     this.resetRoundAnswers(sessionId)

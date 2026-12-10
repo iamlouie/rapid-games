@@ -51,6 +51,12 @@ export function Standings({ rows, meId, title, showRound }: StandingsProps) {
             <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>
               {showRound && <>{roundLabel(p)} · </>}
               {p.total} pts
+              <span
+                style={{ color: '#666', fontWeight: 'normal', marginLeft: '8px', fontSize: '0.85em' }}
+                title="Total answer time. Players on equal points are ranked by the lower time."
+              >
+                {(p.totalMs / 1000).toFixed(2)}s
+              </span>
             </span>
           </li>
         ))}
