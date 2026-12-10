@@ -130,6 +130,49 @@ describe('multiplayer sessions', () => {
     return { app, code, host, players, expected, songs, guess }
   }
 
+  it('pushes participants and state changes over the event stream as they happen', async () => {
+    const app = createApp({ resolvePreview: fakeResolver })
+    const server = app.listen(0)
+    const base = `http://127.0.0.1:${server.address().port}`
+    const post = (path, body, headers = {}) =>
+      fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) })
+    const controller = new AbortController()
+    try {
+      const created = await (await post('/api/sessions', { gameId: 'word-scramble', difficulty: 'easy' })).json()
+      const { code, hostToken } = created
+      const res = await fetch(`${base}/api/sessions/${code}/events?participants=1`, { signal: controller.signal })
+      expect(res.headers.get('content-type')).toContain('text/event-stream')
+
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let received = ''
+      // Reads until the stream has delivered `text`, failing fast instead of hanging.
+      const until = async (text) => {
+        const deadline = Date.now() + 3000
+        while (!received.includes(text)) {
+          if (Date.now() > deadline) throw new Error(`Timed out waiting for ${text}\n${received}`)
+          const { value } = await Promise.race([reader.read(), new Promise((r) => setTimeout(() => r({}), 500))])
+          if (value) received += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await until('event: state')
+      await post(`/api/sessions/${code}/join`, { name: 'Ann' })
+      await until('"name":"Ann"')
+
+      await post(`/api/sessions/${code}/start`, { difficulty: 'easy' }, { 'X-Host-Token': hostToken })
+      await until('"started":true')
+    } finally {
+      controller.abort()
+      server.close()
+    }
+  })
+
+  it('refuses event streams for unknown sessions', async () => {
+    const res = await request(createApp({ resolvePreview: fakeResolver })).get('/api/sessions/NOPE-0000/events')
+    expect(res.status).toBe(404)
+  })
+
   it('answers an unchanged state poll with 304 and still reports the server clock', async () => {
     const { app, code, host, players } = await setup()
     const url = `/api/sessions/${code}/state`

@@ -9,6 +9,7 @@ import { rateLimit } from 'express-rate-limit'
 import { DIFFICULTIES } from './catalog.js'
 import { GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
+import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
@@ -75,27 +76,56 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   )
   app.use(express.json({ limit: '1kb' }))
 
-  // Every client polls this every 1-3 seconds; it has its own generous limit so a classroom behind one IP isn't throttled.
+  /** The public view of a session, as polled or pushed to clients; null when the session does not exist. */
+  const buildState = (sessionId, playerId) => {
+    const session = sessionStore.getSession(sessionId)
+    if (!session) return null
+    const snapshot = sessionStore.getPublicState(sessionId, playerId)
+    // Clue 2 reveals the theme and clue 3 the first letter; both are held back until their clue unlocks.
+    const adapter = sessionGames[session.gameId]
+    if (adapter && session.gameInstanceId && snapshot.clues >= 2 && !snapshot.finished) {
+      try {
+        if (snapshot.clues >= MAX_CLUES) {
+          snapshot.hint = maskTitle(adapter.answer(session.gameInstanceId, snapshot.currentRound), true)
+        }
+        const theme = adapter.theme?.(session.gameInstanceId, snapshot.currentRound)
+        if (theme) snapshot.theme = theme
+      } catch {
+        // The game expired; clients fall back to the plain pattern.
+      }
+    }
+    return snapshot
+  }
+
+  // playerId doubles as the player's credential, so only an opaque public id is exposed.
+  const buildParticipants = (sessionId) =>
+    sessionStore
+      .getParticipants(sessionId)
+      .map((p) => ({ playerId: sessionStore.publicId(sessionId, p.playerId), name: p.name, joinedAt: p.joinedAt }))
+
+  const live = new LiveHub({ buildState, buildParticipants })
+
+  // Any change made through the session API is pushed to connected clients as soon as the response is sent.
+  app.use('/api/sessions/:code', (req, res, next) => {
+    if (req.method !== 'GET') res.on('finish', () => live.notify(req.params.code.toLowerCase()))
+    next()
+  })
+
+  app.get('/api/sessions/:code/events', limiter(60_000, 300), (req, res) => {
+    const sessionId = req.params.code.toLowerCase()
+    if (!sessionStore.getSession(sessionId)) return res.status(404).json({ error: 'Session not found' })
+    const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : undefined
+    const accepted = live.subscribe(sessionId, { playerId, withParticipants: req.query.participants === '1' }, req, res)
+    if (!accepted) res.status(503).json({ error: 'Server busy' })
+  })
+
+  // Fallback for clients that cannot hold an event stream open; it has its own generous limit so a classroom behind one IP isn't throttled.
   app.get('/api/sessions/:code/state', limiter(60_000, 6000), (req, res, next) => {
     try {
       const sessionId = req.params.code.toLowerCase()
-      const session = sessionStore.getSession(sessionId)
-      if (!session) return res.status(404).json({ error: 'Session not found' })
       const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : undefined
-      const snapshot = sessionStore.getPublicState(sessionId, playerId)
-      // Clue 2 reveals the theme and clue 3 the first letter; both are held back until their clue unlocks.
-      const adapter = sessionGames[session.gameId]
-      if (adapter && session.gameInstanceId && snapshot.clues >= 2 && !snapshot.finished) {
-        try {
-          if (snapshot.clues >= MAX_CLUES) {
-            snapshot.hint = maskTitle(adapter.answer(session.gameInstanceId, snapshot.currentRound), true)
-          }
-          const theme = adapter.theme?.(session.gameInstanceId, snapshot.currentRound)
-          if (theme) snapshot.theme = theme
-        } catch {
-          // The game expired; clients fall back to the plain pattern.
-        }
-      }
+      const snapshot = buildState(sessionId, playerId)
+      if (!snapshot) return res.status(404).json({ error: 'Session not found' })
       // The ETag ignores the server clock (it changes every call); the clock travels in a header so 304s still carry it.
       const { serverNow, ...stable } = snapshot
       const etag = `W/"${createHash('sha256').update(JSON.stringify(stable)).digest('base64url').slice(0, 22)}"`
@@ -170,12 +200,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
-      // playerId doubles as the player's credential, so only an opaque public id is exposed.
-      res.json(
-        sessionStore
-          .getParticipants(sessionId)
-          .map((p) => ({ playerId: sessionStore.publicId(sessionId, p.playerId), name: p.name, joinedAt: p.joinedAt })),
-      )
+      res.json(buildParticipants(sessionId))
     } catch (e) {
       next(e)
     }

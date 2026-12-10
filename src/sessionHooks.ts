@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { getSessionGame, getSessionGameState, type SessionGameState } from './sessions'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getSessionGame, getSessionGameState, watchSession, type SessionGameState } from './sessions'
 import { startPolling } from './polling'
 
 /** What the router passes to a game opened from a session. */
@@ -29,32 +29,51 @@ const pollDelay = (state: SessionGameState | null) => {
 }
 
 /**
- * Polls the session and exposes the server's single view of the game. Polling is once a second during a round and
- * slower between rounds, before the game starts, and after it finishes (so players still notice a new game).
+ * Exposes the server's single view of the game. Changes are pushed over an event stream, so they appear immediately.
+ * Polling is only a fallback for when the stream is unavailable. It keeps running after a game finishes so players
+ * still notice when the Game Master starts another one.
  */
 export function useLiveSession(sessionState?: SessionState, isGameMaster?: boolean): LiveSession {
   const code = sessionState?.code
   const playerId = isGameMaster ? undefined : sessionState?.playerId
   const [snapshot, setSnapshot] = useState<{ state: SessionGameState | null; offset: number }>({ state: null, offset: 0 })
-  const [tick, setTick] = useState(0)
+  const applyRef = useRef<(state: SessionGameState) => void>(() => {})
 
   useEffect(() => {
     if (!code) return
     let latest: SessionGameState | null = null
-    return startPolling(
+    const apply = (state: SessionGameState) => {
+      latest = state
+      const offset = state.serverNow ? state.serverNow - Date.now() : 0
+      // An unchanged state with a similar clock offset needs no re-render.
+      setSnapshot((prev) => (prev.state === state && Math.abs(prev.offset - offset) < 250 ? prev : { state, offset }))
+      if (state.sessionEnded) watcher.stop()
+    }
+    applyRef.current = apply
+    const watcher = watchSession(code, { playerId }, { onState: apply })
+    const stopPolling = startPolling(
       async () => {
+        if (latest?.sessionEnded) return true
+        if (watcher.isLive()) return false
         const state = await getSessionGameState(code, playerId, true)
-        latest = state
-        const offset = state.serverNow ? state.serverNow - Date.now() : 0
-        // An unchanged state with a similar clock offset needs no re-render.
-        setSnapshot((prev) => (prev.state === state && Math.abs(prev.offset - offset) < 250 ? prev : { state, offset }))
+        apply(state)
         return !!state.sessionEnded
       },
-      () => pollDelay(latest),
+      () => (watcher.isLive() ? 5000 : pollDelay(latest)),
     )
-  }, [code, playerId, tick])
+    return () => {
+      watcher.stop()
+      stopPolling()
+    }
+  }, [code, playerId])
 
-  const refresh = useCallback(() => setTick((t) => t + 1), [])
+  /** Fetches the state right now; used after the Game Master acts, in case the stream is slow or down. */
+  const refresh = useCallback(() => {
+    if (!code) return
+    getSessionGameState(code, playerId, true)
+      .then((state) => applyRef.current(state))
+      .catch(() => {})
+  }, [code, playerId])
   return { ...snapshot, refresh }
 }
 

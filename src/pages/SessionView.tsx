@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Icon } from '../Icon'
-import { getSessionParticipants, startSessionGame, getSessionGameState } from '../sessions'
+import { getSessionParticipants, startSessionGame, getSessionGameState, watchSession } from '../sessions'
 import { startPolling } from '../polling'
 import { DIFFICULTY_CONFIG, type Difficulty } from '../games/christmas-song/api'
 
@@ -57,23 +57,44 @@ function SessionView() {
     }
   }
 
-  // Auto-redirect participants when game starts
+  // Auto-redirect participants when game starts. The event stream delivers the start instantly; polling is the fallback.
   useEffect(() => {
     if (!code || !playerState || isGameMaster) return
-    return startPolling(async () => {
+    let redirected = false
+    const redirect = (difficulty?: string) => {
+      if (redirected) return
+      redirected = true
+      navigate(`/games/${playerState.gameId}`, { state: { ...playerState, difficulty: difficulty ?? playerState.difficulty } })
+    }
+    const watcher = watchSession(code, {}, { onState: (state) => state.started && redirect(state.difficulty) })
+    const stopPolling = startPolling(async () => {
+      if (watcher.isLive()) return redirected
       const state = await getSessionGameState(code)
-      if (!state.started) return false
-      navigate(`/games/${playerState.gameId}`, {
-        state: { ...playerState, difficulty: state.difficulty ?? playerState.difficulty },
-      })
-      return true
-    }, 3000)
+      if (state.started) redirect(state.difficulty)
+      return redirected
+    }, () => (watcher.isLive() ? 5000 : 3000))
+    return () => {
+      watcher.stop()
+      stopPolling()
+    }
   }, [code, playerState, isGameMaster, navigate])
 
-  // Only the Game Master sees the participant list, so only the Game Master fetches it.
+  // Only the Game Master sees the participant list, so only the Game Master subscribes to it.
   useEffect(() => {
     if (!code || !isGameMaster) return
-    return startPolling(async () => {
+    const watcher = watchSession(
+      code,
+      { participants: true },
+      {
+        onParticipants: (list) => {
+          setParticipants(list)
+          setError('')
+          setLoading(false)
+        },
+      },
+    )
+    const stopPolling = startPolling(async () => {
+      if (watcher.isLive()) return
       try {
         setParticipants(await getSessionParticipants(code))
         setError('')
@@ -82,7 +103,11 @@ function SessionView() {
       } finally {
         setLoading(false)
       }
-    }, 5000)
+    }, () => (watcher.isLive() ? 5000 : 3000))
+    return () => {
+      watcher.stop()
+      stopPolling()
+    }
   }, [code, isGameMaster])
 
   if (!playerState || !code) {

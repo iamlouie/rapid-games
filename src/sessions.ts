@@ -41,6 +41,54 @@ export async function getSessionParticipants(
   return res.json()
 }
 
+export type Participant = { playerId: string; name: string; joinedAt: number }
+
+/** The server sends a ping about every 15 seconds; a silent stream longer than this is treated as dead. */
+const LIVE_TIMEOUT_MS = 40_000
+
+export interface SessionWatcher {
+  stop: () => void
+  /** True while the push stream is delivering; callers poll only when it is not. */
+  isLive: () => boolean
+}
+
+/**
+ * Opens the server's event stream so state changes (and, for the Game Master, the participant list) arrive the
+ * moment they happen. If the stream cannot be opened or goes quiet, `isLive()` turns false so callers can poll.
+ */
+export function watchSession(
+  code: string,
+  options: { playerId?: string; participants?: boolean },
+  handlers: { onState?: (state: SessionGameState) => void; onParticipants?: (list: Participant[]) => void },
+): SessionWatcher {
+  if (typeof EventSource === 'undefined') return { stop: () => {}, isLive: () => false }
+
+  const params = new URLSearchParams()
+  if (options.playerId) params.set('playerId', options.playerId)
+  if (options.participants) params.set('participants', '1')
+  const source = new EventSource(`/api/sessions/${encodeURIComponent(code)}/events?${params}`)
+  let lastMessageAt = 0
+  const seen = () => {
+    lastMessageAt = Date.now()
+  }
+
+  source.addEventListener('state', (e) => {
+    seen()
+    handlers.onState?.(JSON.parse((e as MessageEvent<string>).data) as SessionGameState)
+  })
+  source.addEventListener('participants', (e) => {
+    seen()
+    handlers.onParticipants?.(JSON.parse((e as MessageEvent<string>).data) as Participant[])
+  })
+  source.addEventListener('ping', seen)
+  source.addEventListener('gone', () => source.close())
+
+  return {
+    stop: () => source.close(),
+    isLive: () => source.readyState === EventSource.OPEN && Date.now() - lastMessageAt < LIVE_TIMEOUT_MS,
+  }
+}
+
 export async function startSessionGame(code: string, difficulty?: string) {
   const res = await fetch(`/api/sessions/${code}/start`, {
     method: 'POST',
