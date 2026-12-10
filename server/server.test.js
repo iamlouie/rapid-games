@@ -50,6 +50,18 @@ describe('API', () => {
     expect(res.body.rounds.every((r) => r.choices.length === 4)).toBe(true)
   })
 
+  it('medium games return 4 choices drawn from the medium songs, and hard games none', async () => {
+    const medium = await newGame(createApp({ resolvePreview: fakeResolver }), 'medium')
+    const titles = new Set(CATALOG.medium.map((s) => s.title))
+    for (const r of medium.body.rounds) {
+      expect(r.choices).toHaveLength(4)
+      expect(new Set(r.choices).size).toBe(4)
+      for (const c of r.choices) expect(titles.has(c)).toBe(true)
+    }
+    const hard = await newGame(createApp({ resolvePreview: fakeResolver }), 'hard')
+    expect(hard.body.rounds.every((r) => r.choices === undefined)).toBe(true)
+  })
+
   it('always builds 10 rounds, drawing replacements when some previews are unavailable', async () => {
     const failing = new Set(CATALOG.easy.slice(0, 8).map((s) => s.query))
     const resolver = async (q) => {
@@ -111,7 +123,7 @@ describe('API', () => {
 describe('multiplayer sessions', () => {
   afterEach(() => vi.restoreAllMocks())
 
-  async function setup(names = ['Ann', 'Bob'], difficulty = 'medium') {
+  async function setup(names = ['Ann', 'Bob'], difficulty = 'hard') {
     const app = createApp({ resolvePreview: fakeResolver })
     const { body: created } = await request(app).post('/api/sessions').send({ gameId: 'christmas-song', difficulty: 'easy' })
     const { code, hostToken } = created
@@ -223,8 +235,8 @@ describe('multiplayer sessions', () => {
   it('gives everyone the same game and scores a correct participant answer as correct', async () => {
     const { app, code, host, players, expected, guess } = await setup()
     const game = await request(app).get(`/api/sessions/${code}/game`)
-    expect(game.body.difficulty).toBe('medium')
-    for (const s of CATALOG.medium) expect(JSON.stringify(game.body)).not.toContain(s.title)
+    expect(game.body.difficulty).toBe('hard')
+    for (const s of CATALOG.hard) expect(JSON.stringify(game.body)).not.toContain(s.title)
 
     // The clock has not started until the host plays the clip.
     expect((await guess(players[0], expected.title)).status).toBe(409)
@@ -271,8 +283,8 @@ describe('multiplayer sessions', () => {
       await startRound()
       vi.setSystemTime(t0 + 2000)
       expect((await guess(ann, expected.title)).body.points).toBe(100)
-      // Halfway between the fastest answer and the 30s deadline: 100 - 30 * 0.5.
-      vi.setSystemTime(t0 + 16000)
+      // Halfway between the fastest answer (2s) and the 20s first-clue deadline: 100 - 30 * 0.5.
+      vi.setSystemTime(t0 + 11000)
       expect((await guess(bob, expected.title)).body.points).toBe(85)
       expect(await totalOf(bob)).toBe(85)
 
@@ -342,7 +354,7 @@ describe('multiplayer sessions', () => {
   })
 
   it('gives free-text rounds three guesses that each cost points, and multiple choice only one', async () => {
-    const { app, code, host, players, songs, guess } = await setup(['Ann'], 'medium')
+    const { app, code, host, players, songs, guess } = await setup(['Ann'], 'hard')
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       const [ann] = players
@@ -404,7 +416,7 @@ describe('multiplayer sessions', () => {
     }
   })
 
-  it('unlocks each clue automatically every 30 seconds and ends the round after the last one', async () => {
+  it('gives the first clue 20 seconds and later clues 30, unlocking each automatically and ending the round after the last', async () => {
     const { app, code, host, players, expected, guess } = await setup(['Ann'])
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
@@ -412,26 +424,49 @@ describe('multiplayer sessions', () => {
       const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`)).body
       await host(request(app).post(`/api/sessions/${code}/round-start`))
 
-      vi.setSystemTime(t0 + 29000)
-      expect(await stateOf()).toMatchObject({ clues: 1, roundOver: false })
+      vi.setSystemTime(t0 + 19000)
+      expect(await stateOf()).toMatchObject({ clues: 1, roundSeconds: 20, roundOver: false })
 
-      vi.setSystemTime(t0 + 30000)
+      vi.setSystemTime(t0 + 20000)
       const stage2 = await stateOf()
-      expect(stage2).toMatchObject({ clues: 2, roundStartedAt: t0 + 30000, roundOver: false })
+      expect(stage2).toMatchObject({ clues: 2, roundSeconds: 30, roundStartedAt: t0 + 20000, roundOver: false })
       expect(stage2.hint).toBeUndefined()
 
-      vi.setSystemTime(t0 + 61000)
+      vi.setSystemTime(t0 + 51000)
       const stage3 = await stateOf()
-      expect(stage3).toMatchObject({ clues: 3, roundStartedAt: t0 + 60000, roundOver: false })
+      expect(stage3).toMatchObject({ clues: 3, roundStartedAt: t0 + 50000, roundOver: false })
       expect(stage3.hint).toBe(maskTitle(expected.title, true))
 
-      vi.setSystemTime(t0 + 90000)
+      vi.setSystemTime(t0 + 80000)
       expect((await stateOf()).roundOver).toBe(true)
-      vi.setSystemTime(t0 + 94000)
+      vi.setSystemTime(t0 + 84000)
       expect((await guess(players[0], expected.title)).status).toBe(409)
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('moves on to the second clue after 20 seconds instead of closing the round', async () => {
+    const { app, code, host, players, expected, guess } = await setup(['Ann', 'Bob'])
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const t0 = Date.now()
+      await host(request(app).post(`/api/sessions/${code}/round-start`))
+      // Past 20s the second clue has unlocked on its own, with a fresh 30s clock.
+      vi.setSystemTime(t0 + 25000)
+      expect((await guess(players[0], expected.title)).body.correct).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('gives medium sessions multiple choice with a single guess', async () => {
+    const { app, code, host, players, songs, guess } = await setup(['Ann'], 'medium')
+    const game = (await request(app).get(`/api/sessions/${code}/game`)).body
+    expect(game.rounds.every((r) => r.choices.length === 4)).toBe(true)
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+    expect((await guess(players[0], 'nope')).body).toMatchObject({ correct: false, attemptsLeft: 0 })
+    expect((await guess(players[0], songs[0].title)).status).toBe(409)
   })
 
   it('restricts host actions and rejects forged or outside players', async () => {

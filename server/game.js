@@ -3,6 +3,10 @@ import { CATALOG, MULTIPLIER } from './catalog.js'
 
 export const ROUNDS_PER_GAME = 10
 export const MAX_CLUES = 3
+// Seconds each clue stage lasts; the first, 5-second clip gets the least time.
+export const CLUE_STAGE_SECONDS = [20, 30, 30]
+// Easy and medium offer four options to pick from; hard asks for the title to be typed.
+const CHOICE_LEVELS = ['easy', 'medium']
 const GAME_TTL_MS = 2 * 60 * 60 * 1000
 const MAX_GAMES = 2000
 
@@ -94,15 +98,14 @@ export class GameStore {
       rounds: rounds.map((r, i) => ({
         audioUrl: `/api/games/${id}/rounds/${i}/audio`,
         hint: maskTitle(r.song.title),
-        choices:
-          difficulty === 'easy'
-            ? shuffle([
-                r.song.title,
-                ...shuffle(CATALOG.easy.filter((s) => s.title !== r.song.title))
-                  .slice(0, 3)
-                  .map((s) => s.title),
-              ])
-            : undefined,
+        choices: CHOICE_LEVELS.includes(difficulty)
+          ? shuffle([
+              r.song.title,
+              ...shuffle(CATALOG[difficulty].filter((s) => s.title !== r.song.title))
+                .slice(0, 3)
+                .map((s) => s.title),
+            ])
+          : undefined,
       })),
     }
   }

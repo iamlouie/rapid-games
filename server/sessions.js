@@ -89,6 +89,12 @@ export class SessionStore {
     return this.sessions.get(sessionId)?.timing ?? DEFAULT_TIMING
   }
 
+  /** Length in ms of the stage for a clue level; a game may give early clues less time via `stages`. */
+  stageMs(sessionId, clue) {
+    const { roundSeconds, stages } = this.timingOf(sessionId)
+    return (stages?.[clue - 1] ?? roundSeconds) * 1000
+  }
+
   setDifficulty(sessionId, difficulty) {
     this.sessions.get(sessionId).difficulty = difficulty
   }
@@ -169,18 +175,17 @@ export class SessionStore {
   }
 
   /**
-   * Each clue lasts one stage (the game's roundSeconds). When that time runs out before the last clue, the next clue
+   * Each clue lasts one stage (the game's stage length). When that time runs out before the last clue, the next clue
    * unlocks on its own and the clock restarts. Evaluated lazily whenever the round is read, so it needs no background timer.
    */
   syncClock(sessionId) {
     const state = this.getGameState(sessionId)
     if (!state.started || state.finished || state.answerRevealed || state.roundStartedAt === null) return state
     if (this.allAnswered(sessionId)) return state
-    const { roundSeconds, maxClues } = this.timingOf(sessionId)
-    const stageMs = roundSeconds * 1000
-    while (state.clues < maxClues && Date.now() - state.roundStartedAt >= stageMs) {
+    const { maxClues } = this.timingOf(sessionId)
+    while (state.clues < maxClues && Date.now() - state.roundStartedAt >= this.stageMs(sessionId, state.clues)) {
+      state.roundStartedAt += this.stageMs(sessionId, state.clues)
       state.clues += 1
-      state.roundStartedAt += stageMs
       state.fastestMs = null
     }
     return state
@@ -203,8 +208,8 @@ export class SessionStore {
     if (state.answerRevealed || this.winWindowClosed(state)) return true
     if (state.roundStartedAt === null) return false
     if (this.allAnswered(sessionId)) return true
-    const { roundSeconds, maxClues, untimed } = this.timingOf(sessionId)
-    return !untimed && state.clues >= maxClues && Date.now() - state.roundStartedAt >= roundSeconds * 1000
+    const { maxClues, untimed } = this.timingOf(sessionId)
+    return !untimed && state.clues >= maxClues && Date.now() - state.roundStartedAt >= this.stageMs(sessionId, state.clues)
   }
 
   /** Free-text rounds allow several tries; multiple-choice rounds (which carry a choices list) allow one. */
@@ -220,8 +225,8 @@ export class SessionStore {
     if (this.winWindowClosed(state)) return 'Someone already won this round'
     if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
     if (state.roundStartedAt === null) return 'Round has not started'
-    const { roundSeconds, untimed } = this.timingOf(sessionId)
-    if (!untimed && Date.now() - state.roundStartedAt > roundSeconds * 1000 + GUESS_GRACE_MS) return 'Time is up'
+    const { untimed } = this.timingOf(sessionId)
+    if (!untimed && Date.now() - state.roundStartedAt > this.stageMs(sessionId, state.clues) + GUESS_GRACE_MS) return 'Time is up'
     if (this.roundResults.get(sessionId)?.get(state.currentRound)?.get(playerId)?.done) return 'Already answered'
     return null
   }
@@ -240,7 +245,7 @@ export class SessionStore {
     if (this.timingOf(sessionId).untilWinner) return max
     const elapsed = Math.max(0, Date.now() - state.roundStartedAt)
     if (state.fastestMs === null) state.fastestMs = elapsed
-    const span = this.timingOf(sessionId).roundSeconds * 1000 - state.fastestMs
+    const span = this.stageMs(sessionId, state.clues) - state.fastestMs
     const lateness = span > 0 ? Math.min(1, Math.max(0, (elapsed - state.fastestMs) / span)) : 1
     return Math.round(max - (max - min) * lateness)
   }
@@ -282,9 +287,10 @@ export class SessionStore {
   getStandings(sessionId) {
     const state = this.getGameState(sessionId)
     const rounds = this.roundResults.get(sessionId) ?? new Map()
-    const { roundSeconds, maxClues } = this.timingOf(sessionId)
+    const { maxClues } = this.timingOf(sessionId)
     // A round without a correct answer counts as its full length, so skipping rounds never looks "fast".
-    const missedMs = roundSeconds * maxClues * 1000
+    let missedMs = 0
+    for (let clue = 1; clue <= maxClues; clue++) missedMs += this.stageMs(sessionId, clue)
     const roundsPlayed = state.currentRound + (state.finished || state.roundStartedAt !== null ? 1 : 0)
     const rows = this.getParticipants(sessionId).map((p) => {
       let total = 0
@@ -339,7 +345,7 @@ export class SessionStore {
       finished: state.finished,
       difficulty: session?.difficulty,
       gameId: session?.gameInstanceId ?? null,
-      roundSeconds: this.timingOf(sessionId).roundSeconds,
+      roundSeconds: this.stageMs(sessionId, state.clues) / 1000,
       maxClues: this.timingOf(sessionId).maxClues,
       serverNow: Date.now(),
       roundOver,

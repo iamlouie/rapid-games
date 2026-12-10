@@ -7,7 +7,7 @@ import express from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
 import { CATALOG, DIFFICULTIES } from './catalog.js'
-import { GameStore, MAX_CLUES, maskTitle } from './game.js'
+import { CLUE_STAGE_SECONDS, GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
 import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
@@ -46,6 +46,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       size: (id) => store.size(id),
       isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
       isCorrect: (id, round, guess) => store.check(id, round, guess, 1).correct,
+      timing: () => ({ roundSeconds: CLUE_STAGE_SECONDS[CLUE_STAGE_SECONDS.length - 1], maxClues: MAX_CLUES, stages: CLUE_STAGE_SECONDS }),
     },
     'word-scramble': {
       create: (difficulty) => scrambleStore.createShared(difficulty),

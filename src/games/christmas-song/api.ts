@@ -1,13 +1,14 @@
 export type Difficulty = 'easy' | 'medium' | 'hard'
 
 export const MAX_CLUES = 3
-export const ROUND_SECONDS = 30
+/** Seconds each clue lasts; the first, shortest clip gets the least time. */
+export const STAGE_SECONDS = [20, 30, 30] as const
 /** Seconds of the preview unlocked at each clue level. */
 export const SNIPPET_SECONDS = [5, 15, 30] as const
 
 export const DIFFICULTY_CONFIG: Record<Difficulty, { label: string; multiplier: number; description: string }> = {
   easy: { label: 'Easy', multiplier: 1, description: 'Pick from 4 choices. Classic favourites.' },
-  medium: { label: 'Medium', multiplier: 2, description: 'Type the title. Popular modern & classic hits.' },
+  medium: { label: 'Medium', multiplier: 2, description: 'Pick from 4 choices. Popular modern & classic hits.' },
   hard: { label: 'Hard', multiplier: 3, description: 'Type the title. Traditional carols & deep cuts.' },
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 
 import {
   DIFFICULTY_CONFIG,
   MAX_CLUES,
-  ROUND_SECONDS,
+  STAGE_SECONDS,
   SNIPPET_SECONDS,
   createGame,
   fetchHint,
@@ -191,7 +191,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
 
   const clues = inSession ? (session?.clues ?? 1) : soloClues
   const roundStartedAt = inSession ? (session?.roundStartedAt ?? null) : soloStartedAt
-  const roundSeconds = session?.roundSeconds ?? ROUND_SECONDS
+  const roundSeconds = session?.roundSeconds ?? STAGE_SECONDS[clues - 1]
   const remaining = roundStartedAt === null ? roundSeconds : roundSeconds - (now + (inSession ? live.offset : 0) - roundStartedAt) / 1000
   const timeLeft = Math.max(0, Math.ceil(remaining))
 
@@ -217,7 +217,7 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       const t = Date.now()
       setNow(t)
       const solo = soloRef.current
-      if (inSession || solo.finished || solo.startedAt === null || t - solo.startedAt < ROUND_SECONDS * 1000) return
+      if (inSession || solo.finished || solo.startedAt === null || t - solo.startedAt < STAGE_SECONDS[solo.clues - 1] * 1000) return
       if (solo.clues < MAX_CLUES) {
         soloRef.current = { ...solo, startedAt: t, clues: solo.clues + 1 }
         setSoloClues((c) => Math.min(MAX_CLUES, c + 1))
@@ -791,8 +791,8 @@ function ChristmasSongGame({ participant, sessionState }: ChristmasSongGameProps
             {loading ? 'Loading songs…' : loadError}
           </p>
           <p className="hint">
-            Each song starts with a 5 second clip. Unlock 15 and 30 second clips for fewer points. Wrong guesses unlock
-            the next clip automatically. Turn your sound on!
+            Each song starts with a 5 second clip and you have 20 seconds to answer. Unlock 15 and 30 second clips for
+            fewer points. Wrong guesses unlock the next clip automatically. Turn your sound on!
           </p>
         </section>
       )}
