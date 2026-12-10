@@ -21,6 +21,12 @@ export const CATALOG = {
     { title: 'Jolly Old St. Nicholas', aliases: ['Jolly Old Saint Nicholas'], query: 'Jolly Old St Nicholas' },
     { title: 'Have Yourself a Merry Little Christmas', query: 'Have Yourself a Merry Little Christmas Frank Sinatra' },
     { title: 'Winter Wonderland', query: 'Winter Wonderland Bing Crosby' },
+    { title: 'Christmas in Our Hearts', query: 'Christmas in Our Hearts Jose Mari Chan' },
+    { title: 'Kumukutikutitap', query: 'Kumukutikutitap Joey Albert' },
+    { title: 'Pasko Na Sinta Ko', query: 'Pasko Na Sinta Ko Gary Valenciano' },
+    { title: 'Ang Pasko Ay Sumapit', query: 'Ang Pasko Ay Sumapit Bayanihan Philippine Dance Company' },
+    { title: 'Namamasko', aliases: ['Sa May Bahay Ang Aming Bati', 'Sa Maybahay Ang Aming Bati'], query: 'Namamasko The New Minstrels' },
+    { title: 'Pasko Na Naman', query: 'Pasko Na Naman Joey Albert' },
   ],
   medium: [
     { title: 'Last Christmas', query: 'Last Christmas Wham' },
@@ -43,6 +49,12 @@ export const CATALOG = {
     { title: 'Christmas (Baby Please Come Home)', aliases: ['Baby Please Come Home', 'Christmas Baby Please Come Home'], query: 'Christmas Baby Please Come Home Darlene Love' },
     { title: 'White Christmas', query: 'White Christmas Bing Crosby' },
     { title: 'Driving Home for Christmas', query: 'Driving Home for Christmas Chris Rea' },
+    { title: 'Himig ng Pasko', query: 'Himig Ng Pasko Apo Hiking Society' },
+    { title: 'Sana Ngayong Pasko', query: 'Sana Ngayong Pasko Ariel Rivera' },
+    { title: 'Tuloy Na Tuloy Pa Rin Ang Pasko', aliases: ['Tuloy Pa Rin Ang Pasko'], query: 'Tuloy Na Tuloy Pa Rin Ang Pasko Apo Hiking Society' },
+    { title: 'A Perfect Christmas', query: 'A Perfect Christmas Jose Mari Chan' },
+    { title: 'Ngayong Pasko Magniningning Ang Pilipino', query: 'Ngayong Pasko Magniningning Ang Pilipino Gary Valenciano Toni Gonzaga' },
+    { title: 'Sa Araw ng Pasko', query: 'Sa Araw Ng Pasko ABS-CBN Music All Star' },
   ],
   hard: [
     { title: 'O Come All Ye Faithful', aliases: ['Adeste Fideles', 'O Come, All Ye Faithful'], query: 'O Come All Ye Faithful Pentatonix' },
@@ -65,6 +77,12 @@ export const CATALOG = {
     { title: 'O Little Town of Bethlehem', query: 'O Little Town of Bethlehem Pentatonix' },
     { title: 'We Three Kings', aliases: ['We Three Kings of Orient Are'], query: 'We Three Kings Pentatonix' },
     { title: 'Go Tell It on the Mountain', query: 'Go Tell It on the Mountain Mahalia Jackson' },
+    { title: 'Star ng Pasko', query: 'Star Ng Pasko Aiza Seguerra Juris Yeng Constantino Carol Banawa' },
+    { title: 'Pasko sa Pinas', query: 'Pasko Sa Pinas Yeng Constantino' },
+    { title: 'Bakit Araw Pa ng Pasko', query: 'Bakit Araw Pa Ng Pasko Ariel Rivera' },
+    { title: 'Pagsapit ng Pasko', query: 'Pagsapit Ng Pasko Pilita Corrales' },
+    { title: 'Noche Buena', query: 'Noche Buena Marco Sison' },
+    { title: 'Maligayang Pasko, Mahal Kita', query: 'Maligayang Pasko Mahal Kita Nyoy Volante' },
   ],
 }
 
