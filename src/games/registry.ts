@@ -4,6 +4,7 @@ import { DIFFICULTY_CONFIG as jingleLevels } from './christmas-song/api'
 import { DIFFICULTY_CONFIG as scrambleLevels } from './word-scramble/api'
 import { DIFFICULTY_CONFIG as findNumberLevels } from './find-number/api'
 import { DIFFICULTY_CONFIG as bingoLevels } from './bingo/api'
+import { DIFFICULTY_CONFIG as survivorLevels } from './survivor-quiz/api'
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 
@@ -56,5 +57,14 @@ export const GAMES: GameDef[] = [
     tags: ['Numbers', 'Multiplayer', 'Easy / Medium / Hard'],
     levels: bingoLevels,
     component: lazy(() => import('./bingo/BingoGame')),
+  },
+  {
+    id: 'survivor-quiz',
+    title: 'Survivor Quiz',
+    description: 'Answer before time runs out. A wrong answer knocks you out, and the last player standing wins.',
+    icon: 'fire',
+    tags: ['Quiz', 'Multiplayer', 'Easy / Medium / Hard'],
+    levels: survivorLevels,
+    component: lazy(() => import('./survivor-quiz/SurvivorQuizGame')),
   },
 ]

@@ -10,7 +10,7 @@ const MAX_CLUES = 3
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
 const DEFAULT_TIMING = { roundSeconds: ROUND_SECONDS, maxClues: MAX_CLUES }
-const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER', bingo: 'BINGO' }
+const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER', bingo: 'BINGO', 'survivor-quiz': 'SURVIVOR' }
 // Points range per clue level. The bands never overlap, so an answer with fewer clues always
 // scores higher than any answer after another clip is unlocked, even though the clock restarts.
 export const CLUE_BANDS = [
@@ -74,12 +74,14 @@ export class SessionStore {
   }
 
   /** Attaches the single server-built game every player in the session plays, with its clock settings. */
-  setGame(sessionId, game, timing = DEFAULT_TIMING) {
+  setGame(sessionId, game, timing = DEFAULT_TIMING, isActive = null) {
     const session = this.sessions.get(sessionId)
     session.gameInstanceId = game.gameId
     session.difficulty = game.difficulty
     session.game = game
     session.timing = timing
+    // Games with eliminations only wait for, and count, the players still in.
+    session.isActive = isActive
   }
 
   /** Seconds each clue stage lasts and how many stages a round has; games without clues use a single stage. */
@@ -441,10 +443,16 @@ export class SessionStore {
 
   getAnswerCount(sessionId) {
     const answers = this.roundAnswers.get(sessionId) || new Map()
-    const participants = this.participants.get(sessionId) || new Map()
-    const answered = Array.from(answers.values()).filter(a => a.answered).length
-    const total = participants.size
-    return { answered, total }
+    const isActive = this.sessions.get(sessionId)?.isActive
+    const players = [...(this.participants.get(sessionId) || new Map()).keys()].filter((p) => !isActive || isActive(p))
+    const answered = players.filter((p) => answers.get(p)?.answered).length
+    return { answered, total: players.length }
+  }
+
+  /** Players who answered the given round correctly. */
+  correctPlayers(sessionId, round) {
+    const results = this.roundResults.get(sessionId)?.get(round)
+    return new Set([...(results ?? [])].filter(([, r]) => r.correct).map(([playerId]) => playerId))
   }
 
   /** Players who have submitted at least one guess this round, including those who still have attempts left. */

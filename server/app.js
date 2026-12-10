@@ -13,6 +13,7 @@ import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
 import { BingoStore } from './bingo.js'
+import { LEVELS as SURVIVOR_LEVELS, MIN_PLAYERS as SURVIVOR_MIN_PLAYERS, SurvivorStore } from './survivor.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -32,6 +33,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   const scrambleStore = new ScrambleStore()
   const findNumberStore = new FindNumberStore()
   const bingoStore = new BingoStore()
+  const survivorStore = new SurvivorStore()
   const scoresStore = new ScoresStore()
   const sessionStore = new SessionStore()
   const app = express()
@@ -76,6 +78,28 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       // The Game Master draws the balls, so a round has no clock and no clues.
       timing: () => ({ roundSeconds: 0, maxClues: 1, untimed: true, untilWinner: true }),
     },
+    'survivor-quiz': {
+      minPlayers: SURVIVOR_MIN_PLAYERS,
+      create: (difficulty, { playerIds }) => survivorStore.createShared(difficulty, playerIds),
+      answer: (id, round) => survivorStore.answer(id, round),
+      size: (id) => survivorStore.size(id),
+      isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
+      isCorrect: (id, round, guess) => survivorStore.isCorrect(id, round, guess),
+      // Players who are out, and anyone who joined late, can only watch.
+      canGuess: (id, playerId) => (survivorStore.isActive(id, playerId) ? null : 'You are out of this game'),
+      activeFn: (id) => (playerId) => survivorStore.isActive(id, playerId),
+      settle: (id, round, correctIds) => survivorStore.settle(id, round, correctIds),
+      isDecided: (id) => survivorStore.remaining(id) <= 1,
+      alwaysLive: true,
+      // The correct option is only sent once the round is over.
+      live: (id, round, over, { sessionId, playerId }) => ({
+        survivors: survivorStore.survivors(id).map((pid) => sessionStore.publicId(sessionId, pid)),
+        out: Object.fromEntries(survivorStore.eliminations(id).map(([pid, r]) => [sessionStore.publicId(sessionId, pid), r])),
+        alive: playerId ? survivorStore.isActive(id, playerId) : undefined,
+        correct: over ? survivorStore.answer(id, round) : undefined,
+      }),
+      timing: (difficulty) => ({ roundSeconds: SURVIVOR_LEVELS[difficulty].seconds, maxClues: 1 }),
+    },
   }
   const GAME_IDS = Object.keys(sessionGames)
 
@@ -104,6 +128,15 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   )
   app.use(express.json({ limit: '1kb' }))
 
+  /** Closes the current round of games with eliminations. Safe to repeat, so any request that sees the round end may call it. */
+  const settleRound = (sessionId) => {
+    const session = sessionStore.getSession(sessionId)
+    const adapter = sessionGames[session?.gameId]
+    if (!adapter?.settle || !session.gameInstanceId) return
+    const { currentRound } = sessionStore.getGameState(sessionId)
+    adapter.settle(session.gameInstanceId, currentRound, sessionStore.correctPlayers(sessionId, currentRound))
+  }
+
   /** The public view of a session, as polled or pushed to clients; null when the session does not exist. */
   const buildState = (sessionId, playerId) => {
     const session = sessionStore.getSession(sessionId)
@@ -122,10 +155,12 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
         // The game expired; clients fall back to the plain pattern.
       }
     }
-    if (adapter?.live && session.gameInstanceId && snapshot.roundStartedAt !== null && !snapshot.finished) {
+    const running = snapshot.roundStartedAt !== null && !snapshot.finished
+    if (adapter?.live && session.gameInstanceId && (running || adapter.alwaysLive)) {
       try {
-        const over = snapshot.roundOver || !!snapshot.answerRevealed
-        Object.assign(snapshot, adapter.live(session.gameInstanceId, snapshot.currentRound, over))
+        const over = running && (snapshot.roundOver || !!snapshot.answerRevealed)
+        if (over) settleRound(sessionId)
+        Object.assign(snapshot, adapter.live(session.gameInstanceId, snapshot.currentRound, over, { sessionId, playerId }))
       } catch {
         // The game expired; clients simply see no new calls.
       }
@@ -273,8 +308,13 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const { difficulty = session.difficulty } = req.body ?? {}
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
       const adapter = sessionGames[session.gameId]
+      const playerIds = sessionStore.getParticipants(sessionId).map((p) => p.playerId)
+      if (adapter.minPlayers && playerIds.length < adapter.minPlayers) {
+        return res.status(409).json({ error: `Need at least ${adapter.minPlayers} players to start` })
+      }
       // One shared game keeps every player's rounds and answers identical.
-      sessionStore.setGame(sessionId, await adapter.create(difficulty), adapter.timing?.(difficulty))
+      const game = await adapter.create(difficulty, { playerIds })
+      sessionStore.setGame(sessionId, game, adapter.timing?.(difficulty), adapter.activeFn?.(game.gameId))
       sessionStore.startGame(sessionId)
       res.json({ started: true })
     } catch (e) {
@@ -323,6 +363,8 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const player = typeof playerId === 'string' ? sessionStore.getParticipant(sessionId, playerId) : null
       if (!player) return res.status(403).json({ error: 'Not a participant' })
       if (!session.gameInstanceId) return res.status(409).json({ error: 'Game has not started' })
+      const barred = adapter.canGuess?.(session.gameInstanceId, playerId)
+      if (barred) return res.status(409).json({ error: barred })
 
       const blocked = sessionStore.canGuess(sessionId, playerId)
       if (blocked) return res.status(409).json({ error: blocked })
@@ -532,7 +574,13 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     try {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
-      const rounds = session.gameInstanceId ? sessionGames[session.gameId].size(session.gameInstanceId) : undefined
+      const adapter = sessionGames[session.gameId]
+      let rounds = session.gameInstanceId ? adapter.size(session.gameInstanceId) : undefined
+      if (session.gameInstanceId && sessionStore.isRoundOver(sessionId)) {
+        settleRound(sessionId)
+        // Elimination games end as soon as one player is left.
+        if (adapter.isDecided?.(session.gameInstanceId)) rounds = sessionStore.getGameState(sessionId).currentRound + 1
+      }
       const state = sessionStore.advanceRound(sessionId, rounds)
       res.json({ currentRound: state.currentRound, finished: state.finished })
     } catch (e) {
