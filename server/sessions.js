@@ -291,6 +291,7 @@ export class SessionStore {
       serverNow: Date.now(),
       roundOver,
       answered,
+      attempted: this.getAttemptedCount(sessionId),
       total,
       maxAttempts: this.maxAttempts(sessionId),
       me: me && {
@@ -393,6 +394,11 @@ export class SessionStore {
     const answered = Array.from(answers.values()).filter(a => a.answered).length
     const total = participants.size
     return { answered, total }
+  }
+
+  /** Players who have submitted at least one guess this round, including those who still have attempts left. */
+  getAttemptedCount(sessionId) {
+    return this.roundResults.get(sessionId)?.get(this.getGameState(sessionId).currentRound)?.size ?? 0
   }
 
   resetRoundAnswers(sessionId) {

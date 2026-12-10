@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import express from 'express'
 import helmet from 'helmet'
 import { rateLimit } from 'express-rate-limit'
-import { DIFFICULTIES } from './catalog.js'
+import { CATALOG, DIFFICULTIES } from './catalog.js'
 import { GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
 import { LiveHub } from './live.js'
@@ -147,6 +147,25 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     res.json(scoresStore.getLeaderboard(20))
   })
 
+  /**
+   * Looks up every Jingle Guess preview in the background (cached for hours), so starting a game does not wait on
+   * iTunes. Runs when a session is created, while the Game Master is still waiting for players to join.
+   */
+  let warming = false
+  const warmPreviews = (difficulty) => {
+    if (warming) return
+    warming = true
+    const order = [difficulty, ...DIFFICULTIES.filter((d) => d !== difficulty)]
+    const queries = order.flatMap((d) => CATALOG[d].map((s) => s.query))
+    void (async () => {
+      for (let i = 0; i < queries.length; i += 6) {
+        await Promise.allSettled(queries.slice(i, i + 6).map((q) => resolvePreview(q)))
+      }
+    })().finally(() => {
+      warming = false
+    })
+  }
+
   app.post('/api/sessions', express.json({ limit: '1kb' }), limiter(60_000, 20), (req, res, next) => {
     try {
       const { gameId, difficulty } = req.body ?? {}
@@ -155,6 +174,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       }
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
       const { code, sessionId, hostToken } = sessionStore.createSession(gameId, difficulty)
+      if (gameId === 'christmas-song') warmPreviews(difficulty)
       res.status(201).json({ code, sessionId, hostToken })
     } catch (e) {
       next(e)

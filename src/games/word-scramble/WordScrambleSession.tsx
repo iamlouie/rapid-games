@@ -201,7 +201,8 @@ function SessionRound({ round, index, total, isLast, isGameMaster, sessionState,
         )}
         {isGameMaster && (
           <div style={{ fontSize: '1rem', fontWeight: 'bold', color: '#4a4a4a' }}>
-            👥 Answered: {session?.answered ?? 0}/{session?.total ?? 0}
+            👥 Answered: {session?.attempted ?? 0}/{session?.total ?? 0}
+            {(session?.attempted ?? 0) > (session?.answered ?? 0) && ` · ${(session?.attempted ?? 0) - (session?.answered ?? 0)} still trying`}
           </div>
         )}
       </div>

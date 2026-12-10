@@ -471,7 +471,8 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
         )}
         {isGameMaster && (
           <div style={{ fontSize: '1rem', fontWeight: 'bold', color: '#666' }}>
-            👥 Answered: {session?.answered ?? 0}/{session?.total ?? 0}
+            👥 Answered: {session?.attempted ?? 0}/{session?.total ?? 0}
+            {(session?.attempted ?? 0) > (session?.answered ?? 0) && ` · ${(session?.attempted ?? 0) - (session?.answered ?? 0)} still trying`}
           </div>
         )}
         {isGameMaster && !session?.answerRevealed && (

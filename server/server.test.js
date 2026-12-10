@@ -173,6 +173,32 @@ describe('multiplayer sessions', () => {
     expect(res.status).toBe(404)
   })
 
+  it('looks up every Jingle Guess preview in the background when a session is created', async () => {
+    const seen = new Set()
+    const app = createApp({ resolvePreview: async (q) => (seen.add(q), fakeResolver(q)) })
+    await request(app).post('/api/sessions').send({ gameId: 'word-scramble', difficulty: 'easy' })
+    expect(seen.size).toBe(0)
+
+    await request(app).post('/api/sessions').send({ gameId: 'christmas-song', difficulty: 'hard' })
+    const total = Object.values(CATALOG).flat().length
+    for (let i = 0; i < 50 && seen.size < total; i++) await new Promise((r) => setTimeout(r, 20))
+    expect(seen.size).toBe(total)
+  })
+
+  it('counts a player as having answered after their first guess, even a wrong one', async () => {
+    const { app, code, host, players, guess } = await setup(['Ann', 'Bob'])
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+    const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`)).body
+    expect(await stateOf()).toMatchObject({ attempted: 0, answered: 0, total: 2 })
+
+    await guess(players[0], 'definitely not it')
+    // Still has attempts left, so the round is not finished for Ann, but the Game Master can see she has tried.
+    expect(await stateOf()).toMatchObject({ attempted: 1, answered: 0, roundOver: false })
+
+    await guess(players[1], 'also wrong')
+    expect(await stateOf()).toMatchObject({ attempted: 2, answered: 0 })
+  })
+
   it('answers an unchanged state poll with 304 and still reports the server clock', async () => {
     const { app, code, host, players } = await setup()
     const url = `/api/sessions/${code}/state`

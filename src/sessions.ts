@@ -136,6 +136,8 @@ export interface SessionGameState {
   serverNow?: number
   roundOver?: boolean
   answered?: number
+  /** Players who have made at least one guess this round, including those who are still trying. */
+  attempted?: number
   total?: number
   me?: { id: string; answered: boolean; attempts: number; roundPoints: number; roundPenalty: number; roundCorrect: boolean; total: number }
   standings?: Standing[]
