@@ -12,6 +12,7 @@ import { resolvePreview as defaultResolver } from './itunes.js'
 import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
+import { BingoStore } from './bingo.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -30,6 +31,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   const store = new GameStore(resolvePreview)
   const scrambleStore = new ScrambleStore()
   const findNumberStore = new FindNumberStore()
+  const bingoStore = new BingoStore()
   const scoresStore = new ScoresStore()
   const sessionStore = new SessionStore()
   const app = express()
@@ -60,6 +62,19 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       isCorrect: (id, round, guess) => findNumberStore.isCorrect(id, round, guess),
       // One stage per round whose length is the level's own time limit; there are no clues to unlock.
       timing: (difficulty) => ({ roundSeconds: LEVELS[difficulty].seconds, maxClues: 1 }),
+    },
+    bingo: {
+      create: (difficulty) => bingoStore.createShared(difficulty),
+      // The pattern is public; it is what the reveal shows.
+      answer: (id, round) => bingoStore.answer(id, round),
+      size: (id) => bingoStore.size(id),
+      isValidGuess: (guess) => guess.trim().toUpperCase() === 'BINGO',
+      // A claim is judged on the player's own card against the balls drawn so far.
+      isCorrect: (id, round, _guess, { playerId }) => bingoStore.isCorrect(id, round, playerId),
+      live: (id, round, over) => bingoStore.live(id, round, over),
+      stopDrawing: (id, round) => bingoStore.stop(id, round),
+      // The Game Master draws the balls, so a round has no clock and no clues.
+      timing: () => ({ roundSeconds: 0, maxClues: 1, untimed: true, untilWinner: true }),
     },
   }
   const GAME_IDS = Object.keys(sessionGames)
@@ -107,6 +122,14 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
         // The game expired; clients fall back to the plain pattern.
       }
     }
+    if (adapter?.live && session.gameInstanceId && snapshot.roundStartedAt !== null && !snapshot.finished) {
+      try {
+        const over = snapshot.roundOver || !!snapshot.answerRevealed
+        Object.assign(snapshot, adapter.live(session.gameInstanceId, snapshot.currentRound, over))
+      } catch {
+        // The game expired; clients simply see no new calls.
+      }
+    }
     return snapshot
   }
 
@@ -120,7 +143,9 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
 
   // Any change made through the session API is pushed to connected clients as soon as the response is sent.
   app.use('/api/sessions/:code', (req, res, next) => {
-    if (req.method !== 'GET') res.on('finish', () => live.notify(req.params.code.toLowerCase()))
+    // Read the code now: Express clears req.params once this middleware has returned, before the response finishes.
+    const sessionId = req.params.code.toLowerCase()
+    if (req.method !== 'GET') res.on('finish', () => live.notify(sessionId))
     next()
   })
 
@@ -303,7 +328,12 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       if (blocked) return res.status(409).json({ error: blocked })
 
       const { currentRound } = sessionStore.getGameState(sessionId)
-      const correct = adapter.isCorrect(session.gameInstanceId, currentRound, guess)
+      const correct = adapter.isCorrect(session.gameInstanceId, currentRound, guess, { playerId })
+      // The first correct claim stops the drawing; whoever claims within a short window shares the win.
+      if (correct && adapter.stopDrawing) {
+        adapter.stopDrawing(session.gameInstanceId, currentRound)
+        sessionStore.recordWin(sessionId, player.name)
+      }
       // Session points depend on answer speed and clue level, not on any solo-play scoring.
       const points = sessionStore.scoreAnswer(sessionId, playerId, correct)
       const { roundPoints, attemptsLeft } = sessionStore.recordGuess(sessionId, playerId, player.name, correct, points)
@@ -312,6 +342,94 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
           ? { correct: true, title: adapter.answer(session.gameInstanceId, currentRound), points: roundPoints }
           : { correct: false, penalty: -points, attemptsLeft },
       )
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  /** Game Master draw controls: only while a bingo round is running and nobody has won yet. */
+  const runningBingoRound = (req, res) => {
+    const sessionId = req.params.code.toLowerCase()
+    const session = sessionStore.getSession(sessionId)
+    if (session.gameId !== 'bingo' || !session.gameInstanceId) return void res.status(409).json({ error: 'No bingo game running' })
+    const state = sessionStore.getGameState(sessionId)
+    if (!state.started || state.finished || state.roundStartedAt === null || sessionStore.isRoundOver(sessionId)) {
+      return void res.status(409).json({ error: 'Round is not running' })
+    }
+    return { gameInstanceId: session.gameInstanceId, round: state.currentRound }
+  }
+
+  app.post('/api/sessions/:code/bingo/draw', requireHost, limiter(60_000, 120), (req, res, next) => {
+    try {
+      const r = runningBingoRound(req, res)
+      if (r) res.json({ drawn: bingoStore.draw(r.gameInstanceId, r.round) })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/bingo/auto', requireHost, limiter(60_000, 60), (req, res, next) => {
+    try {
+      if (typeof req.body?.on !== 'boolean') return res.status(400).json({ error: 'Invalid setting' })
+      const r = runningBingoRound(req, res)
+      if (!r) return
+      bingoStore.setAuto(r.gameInstanceId, r.round, req.body.on)
+      res.json({ auto: req.body.on })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  /** Players can swap cards only until the Game Master starts the first round. */
+  const cardsOpen = (sessionId) => {
+    const state = sessionStore.getGameState(sessionId)
+    return state.started && !state.finished && state.currentRound === 0 && state.roundStartedAt === null
+  }
+
+  /** Finds the bingo game and the calling participant, or answers the request with the reason it cannot continue. */
+  const bingoPlayer = (req, res) => {
+    const sessionId = req.params.code.toLowerCase()
+    const session = sessionStore.getSession(sessionId)
+    if (!session) return void res.status(404).json({ error: 'Session not found' })
+    if (session.gameId !== 'bingo' || !session.gameInstanceId) return void res.status(409).json({ error: 'No bingo game running' })
+    const playerId = req.method === 'GET' ? req.query.playerId : req.body?.playerId
+    if (typeof playerId !== 'string' || !sessionStore.getParticipant(sessionId, playerId)) {
+      return void res.status(403).json({ error: 'Not a participant' })
+    }
+    return { sessionId, gameInstanceId: session.gameInstanceId, playerId }
+  }
+
+  app.post('/api/sessions/:code/bingo/offer', limiter(60_000, 60), (req, res, next) => {
+    try {
+      const p = bingoPlayer(req, res)
+      if (!p) return
+      if (!cardsOpen(p.sessionId)) return res.status(409).json({ error: 'Cards are locked' })
+      res.json(bingoStore.offer(p.gameInstanceId, p.playerId))
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  app.post('/api/sessions/:code/bingo/choose', limiter(60_000, 60), (req, res, next) => {
+    try {
+      const p = bingoPlayer(req, res)
+      if (!p) return
+      if (!Number.isInteger(req.body?.seed)) return res.status(400).json({ error: 'Invalid card' })
+      if (!cardsOpen(p.sessionId)) return res.status(409).json({ error: 'Cards are locked' })
+      res.json({ cells: bingoStore.choose(p.gameInstanceId, p.playerId, req.body.seed) })
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  // Before the lock a player without a card gets none; after it, one is dealt so nobody plays empty-handed.
+  app.get('/api/sessions/:code/bingo/card', (req, res, next) => {
+    try {
+      const p = bingoPlayer(req, res)
+      if (!p) return
+      res.setHeader('Cache-Control', 'no-store')
+      const ready = bingoStore.hasChosen(p.gameInstanceId, p.playerId) || !cardsOpen(p.sessionId)
+      res.json({ cells: ready ? bingoStore.card(p.gameInstanceId, p.playerId) : null })
     } catch (e) {
       next(e)
     }

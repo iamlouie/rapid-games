@@ -3,6 +3,7 @@ import type { IconName } from '../Icon'
 import { DIFFICULTY_CONFIG as jingleLevels } from './christmas-song/api'
 import { DIFFICULTY_CONFIG as scrambleLevels } from './word-scramble/api'
 import { DIFFICULTY_CONFIG as findNumberLevels } from './find-number/api'
+import { DIFFICULTY_CONFIG as bingoLevels } from './bingo/api'
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 
@@ -46,5 +47,14 @@ export const GAMES: GameDef[] = [
     tags: ['Numbers', 'Solo', 'Easy / Medium / Hard'],
     levels: findNumberLevels,
     component: lazy(() => import('./find-number/FindNumberGame')),
+  },
+  {
+    id: 'bingo',
+    title: 'Bingo',
+    description: 'Choose a card, mark the numbers as they are called, and shout BINGO first. Numbers keep coming until someone wins.',
+    icon: 'gameDie',
+    tags: ['Numbers', 'Multiplayer', 'Easy / Medium / Hard'],
+    levels: bingoLevels,
+    component: lazy(() => import('./bingo/BingoGame')),
   },
 ]

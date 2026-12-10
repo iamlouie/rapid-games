@@ -1,7 +1,7 @@
 const HOST_TOKEN_PREFIX = 'host-token:'
 
 /** Host credential returned at session creation; kept per tab so Game Master calls can prove who they are. */
-const hostHeaders = (code: string): Record<string, string> => {
+export const hostHeaders = (code: string): Record<string, string> => {
   const token = sessionStorage.getItem(HOST_TOKEN_PREFIX + code.toUpperCase())
   return token ? { 'X-Host-Token': token } : {}
 }
@@ -117,6 +117,12 @@ export interface SessionGameState {
   started: boolean
   startedAt: number | null
   answerRevealed?: string | null
+  /** Names of the players who won the round, in games that run until someone wins. */
+  winners?: string[]
+  /** Numbers called so far this round (Bingo). */
+  called?: number[]
+  /** Whether Bingo balls are being drawn continuously. */
+  auto?: boolean
   currentRound?: number
   sessionEnded?: boolean
   finished?: boolean

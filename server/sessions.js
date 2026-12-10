@@ -4,11 +4,13 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 export const ROUND_SECONDS = 30
 // Network latency allowance for a guess sent just before the timer expires.
 const GUESS_GRACE_MS = 3000
+// How long after the first winner others can still claim the same win (calling has stopped by then).
+const WIN_WINDOW_MS = 3000
 const MAX_CLUES = 3
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
 const DEFAULT_TIMING = { roundSeconds: ROUND_SECONDS, maxClues: MAX_CLUES }
-const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER' }
+const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER', bingo: 'BINGO' }
 // Points range per clue level. The bands never overlap, so an answer with fewer clues always
 // scores higher than any answer after another clip is unlocked, even though the clock restarts.
 export const CLUE_BANDS = [
@@ -27,6 +29,9 @@ const freshGameState = () => ({
   fastestMs: null,
   clues: 1,
   answerRevealed: null,
+  // Games that run until someone wins: whoever claims within a short window of the first winner shares the win.
+  winners: [],
+  winCloseAt: null,
   sessionEnded: false,
   finished: false,
 })
@@ -179,13 +184,25 @@ export class SessionStore {
     return state
   }
 
+  /** True once someone has won and the moment for sharing the win has passed. */
+  winWindowClosed(state) {
+    return state.winners.length > 0 && Date.now() >= state.winCloseAt
+  }
+
+  /** Records a winner of an untilWinner round; the first win starts a short window in which others can share it. */
+  recordWin(sessionId, name) {
+    const state = this.getGameState(sessionId)
+    if (state.winners.length === 0) state.winCloseAt = Date.now() + WIN_WINDOW_MS
+    state.winners.push(name)
+  }
+
   isRoundOver(sessionId) {
     const state = this.syncClock(sessionId)
-    if (state.answerRevealed) return true
+    if (state.answerRevealed || this.winWindowClosed(state)) return true
     if (state.roundStartedAt === null) return false
     if (this.allAnswered(sessionId)) return true
-    const { roundSeconds, maxClues } = this.timingOf(sessionId)
-    return state.clues >= maxClues && Date.now() - state.roundStartedAt >= roundSeconds * 1000
+    const { roundSeconds, maxClues, untimed } = this.timingOf(sessionId)
+    return !untimed && state.clues >= maxClues && Date.now() - state.roundStartedAt >= roundSeconds * 1000
   }
 
   /** Free-text rounds allow several tries; multiple-choice rounds (which carry a choices list) allow one. */
@@ -198,9 +215,11 @@ export class SessionStore {
   /** Whether a guess may still be accepted from a player for the active round. */
   canGuess(sessionId, playerId) {
     const state = this.syncClock(sessionId)
+    if (this.winWindowClosed(state)) return 'Someone already won this round'
     if (!state.started || state.finished || state.sessionEnded || state.answerRevealed) return 'Round is over'
     if (state.roundStartedAt === null) return 'Round has not started'
-    if (Date.now() - state.roundStartedAt > this.timingOf(sessionId).roundSeconds * 1000 + GUESS_GRACE_MS) return 'Time is up'
+    const { roundSeconds, untimed } = this.timingOf(sessionId)
+    if (!untimed && Date.now() - state.roundStartedAt > roundSeconds * 1000 + GUESS_GRACE_MS) return 'Time is up'
     if (this.roundResults.get(sessionId)?.get(state.currentRound)?.get(playerId)?.done) return 'Already answered'
     return null
   }
@@ -215,6 +234,8 @@ export class SessionStore {
     if (!correct) return -Math.min(WRONG_PENALTY, this.totalFor(sessionId, playerId))
 
     const { max, min } = CLUE_BANDS[state.clues - 1]
+    // Everyone who wins on the same call earns the same, so speed within that moment gives no edge.
+    if (this.timingOf(sessionId).untilWinner) return max
     const elapsed = Math.max(0, Date.now() - state.roundStartedAt)
     if (state.fastestMs === null) state.fastestMs = elapsed
     const span = this.timingOf(sessionId).roundSeconds * 1000 - state.fastestMs
@@ -311,6 +332,7 @@ export class SessionStore {
       maxPoints: CLUE_BANDS[state.clues - 1].max,
       minPoints: CLUE_BANDS[state.clues - 1].min,
       answerRevealed: state.answerRevealed,
+      winners: state.winners,
       sessionEnded: state.sessionEnded,
       finished: state.finished,
       difficulty: session?.difficulty,
@@ -444,6 +466,8 @@ export class SessionStore {
       state.currentRound += 1
     }
     state.answerRevealed = null
+    state.winners = []
+    state.winCloseAt = null
     state.roundStartedAt = null
     state.roundOriginAt = null
     state.fastestMs = null
