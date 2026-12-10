@@ -35,7 +35,7 @@ function Home() {
         <ul className="game-list" aria-label="Games">
           {GAMES.map((g) => (
             <li key={g.id}>
-              <Link to={`/games/${g.id}`} className="game-card">
+              <Link to={`/create-session?game=${encodeURIComponent(g.id)}`} className="game-card">
                 <span className="game-card-icon">
                   <Icon name={g.icon} size={56} />
                 </span>
@@ -51,7 +51,7 @@ function Home() {
                   </span>
                 </span>
                 <span className="game-card-cta">
-                  Play <Icon name="playButton" size={22} />
+                  Create Session <Icon name="playButton" size={22} />
                 </span>
               </Link>
             </li>

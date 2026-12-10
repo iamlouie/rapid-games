@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import helmet from 'helmet'
@@ -9,7 +9,7 @@ import { rateLimit } from 'express-rate-limit'
 import { DIFFICULTIES } from './catalog.js'
 import { GameStore, MAX_CLUES, maskTitle } from './game.js'
 import { resolvePreview as defaultResolver } from './itunes.js'
-import { createScrambleRouter } from './scramble.js'
+import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -26,9 +26,29 @@ function parseRound(req) {
 
 export function createApp({ resolvePreview = defaultResolver } = {}) {
   const store = new GameStore(resolvePreview)
+  const scrambleStore = new ScrambleStore()
   const scoresStore = new ScoresStore()
   const sessionStore = new SessionStore()
   const app = express()
+
+  // What the shared session routes need from each game: build one game, and keep the answer on the server.
+  const sessionGames = {
+    'christmas-song': {
+      create: (difficulty) => store.create(difficulty),
+      answer: (id, round) => store.title(id, round),
+      size: (id) => store.size(id),
+      isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
+      isCorrect: (id, round, guess) => store.check(id, round, guess, 1).correct,
+    },
+    'word-scramble': {
+      create: (difficulty) => scrambleStore.createShared(difficulty),
+      answer: (id, round) => scrambleStore.answer(id, round),
+      size: (id) => scrambleStore.size(id),
+      theme: (id, round) => scrambleStore.theme(id, round),
+      isValidGuess: (guess) => /^[A-Za-z]{1,20}$/.test(guess.trim()),
+      isCorrect: (id, round, guess) => scrambleStore.isCorrect(id, round, guess),
+    },
+  }
 
   // Behind a reverse proxy every request would otherwise share the proxy's IP and one rate-limit bucket.
   const proxyHops = Number(process.env.TRUST_PROXY) || (process.env.RAILWAY_ENVIRONMENT ? 1 : 0)
@@ -55,7 +75,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   )
   app.use(express.json({ limit: '1kb' }))
 
-  // Every client polls this once a second; it has its own generous limit so a classroom behind one IP isn't throttled.
+  // Every client polls this every 1-3 seconds; it has its own generous limit so a classroom behind one IP isn't throttled.
   app.get('/api/sessions/:code/state', limiter(60_000, 6000), (req, res, next) => {
     try {
       const sessionId = req.params.code.toLowerCase()
@@ -63,15 +83,26 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       if (!session) return res.status(404).json({ error: 'Session not found' })
       const playerId = typeof req.query.playerId === 'string' ? req.query.playerId : undefined
       const snapshot = sessionStore.getPublicState(sessionId, playerId)
-      // The first-letter hint is only sent once the final clue is unlocked, so it can't be read ahead of time.
-      if (session.gameInstanceId && snapshot.clues >= MAX_CLUES && !snapshot.finished) {
+      // Clue 2 reveals the theme and clue 3 the first letter; both are held back until their clue unlocks.
+      const adapter = sessionGames[session.gameId]
+      if (adapter && session.gameInstanceId && snapshot.clues >= 2 && !snapshot.finished) {
         try {
-          snapshot.hint = maskTitle(store.title(session.gameInstanceId, snapshot.currentRound), true)
+          if (snapshot.clues >= MAX_CLUES) {
+            snapshot.hint = maskTitle(adapter.answer(session.gameInstanceId, snapshot.currentRound), true)
+          }
+          const theme = adapter.theme?.(session.gameInstanceId, snapshot.currentRound)
+          if (theme) snapshot.theme = theme
         } catch {
           // The game expired; clients fall back to the plain pattern.
         }
       }
+      // The ETag ignores the server clock (it changes every call); the clock travels in a header so 304s still carry it.
+      const { serverNow, ...stable } = snapshot
+      const etag = `W/"${createHash('sha256').update(JSON.stringify(stable)).digest('base64url').slice(0, 22)}"`
       res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('ETag', etag)
+      res.setHeader('X-Server-Time', String(serverNow))
+      if (req.get('if-none-match') === etag) return res.status(304).end()
       res.json(snapshot)
     } catch (e) {
       next(e)
@@ -80,7 +111,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
 
   app.use('/api', limiter(60_000, 300))
   app.post('/api/scramble/games', limiter(60_000, 20))
-  app.use('/api/scramble', createScrambleRouter())
+  app.use('/api/scramble', createScrambleRouter(scrambleStore))
 
   app.get('/api/leaderboard', (req, res) => {
     res.json(scoresStore.getLeaderboard(20))
@@ -156,12 +187,9 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const session = sessionStore.getSession(sessionId)
       const { difficulty = session.difficulty } = req.body ?? {}
       if (!DIFFICULTIES.includes(difficulty)) return res.status(400).json({ error: 'Invalid difficulty' })
-      if (session.gameId === 'christmas-song') {
-        // One shared game keeps every player's rounds and answers identical.
-        sessionStore.setGame(sessionId, await store.create(difficulty))
-      } else {
-        sessionStore.setDifficulty(sessionId, difficulty)
-      }
+      const adapter = sessionGames[session.gameId]
+      // One shared game keeps every player's rounds and answers identical.
+      sessionStore.setGame(sessionId, await adapter.create(difficulty))
       sessionStore.startGame(sessionId)
       res.json({ started: true })
     } catch (e) {
@@ -202,7 +230,8 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
       if (!session) return res.status(404).json({ error: 'Session not found' })
-      if (typeof guess !== 'string' || !guess.trim() || guess.length > GUESS_MAX_LENGTH) {
+      const adapter = sessionGames[session.gameId]
+      if (typeof guess !== 'string' || !guess.trim() || !adapter.isValidGuess(guess)) {
         return res.status(400).json({ error: 'Invalid guess' })
       }
       // Identity comes from the server-side participant record, never from a client-supplied name.
@@ -213,14 +242,14 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const blocked = sessionStore.canGuess(sessionId, playerId)
       if (blocked) return res.status(409).json({ error: blocked })
 
-      const state = sessionStore.getGameState(sessionId)
-      const check = store.check(session.gameInstanceId, state.currentRound, guess, state.clues)
-      // Session points depend on answer speed, not on the clue-based score from solo play.
-      const points = sessionStore.scoreAnswer(sessionId, playerId, check.correct)
-      const { roundPoints, attemptsLeft } = sessionStore.recordGuess(sessionId, playerId, player.name, check.correct, points)
+      const { currentRound } = sessionStore.getGameState(sessionId)
+      const correct = adapter.isCorrect(session.gameInstanceId, currentRound, guess)
+      // Session points depend on answer speed and clue level, not on any solo-play scoring.
+      const points = sessionStore.scoreAnswer(sessionId, playerId, correct)
+      const { roundPoints, attemptsLeft } = sessionStore.recordGuess(sessionId, playerId, player.name, correct, points)
       res.json(
-        check.correct
-          ? { correct: true, title: check.title, points: roundPoints }
+        correct
+          ? { correct: true, title: adapter.answer(session.gameInstanceId, currentRound), points: roundPoints }
           : { correct: false, penalty: -points, attemptsLeft },
       )
     } catch (e) {
@@ -248,7 +277,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       let { answer } = req.body ?? {}
       if (session.gameInstanceId) {
         if (!sessionStore.isHost(sessionId, req.get('x-host-token'))) return res.status(403).json({ error: 'Host only' })
-        answer = store.title(session.gameInstanceId, sessionStore.getGameState(sessionId).currentRound)
+        answer = sessionGames[session.gameId].answer(session.gameInstanceId, sessionStore.getGameState(sessionId).currentRound)
       } else if (typeof answer !== 'string' || !answer.trim() || answer.length > 100) {
         return res.status(400).json({ error: 'Invalid answer' })
       }
@@ -311,7 +340,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
     try {
       const sessionId = req.params.code.toLowerCase()
       const session = sessionStore.getSession(sessionId)
-      const rounds = session.gameInstanceId ? store.size(session.gameInstanceId) : undefined
+      const rounds = session.gameInstanceId ? sessionGames[session.gameId].size(session.gameInstanceId) : undefined
       const state = sessionStore.advanceRound(sessionId, rounds)
       res.json({ currentRound: state.currentRound, finished: state.finished })
     } catch (e) {
@@ -355,9 +384,6 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   app.get('/api/leaderboard/:name', (req, res) => {
     res.json(scoresStore.getPlayerStats(req.params.name))
   })
-
-  app.post('/api/scramble/games', limiter(60_000, 20))
-  app.use('/api/scramble', createScrambleRouter())
 
   app.post('/api/games', limiter(60_000, 20), async (req, res, next) => {
     try {

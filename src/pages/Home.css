@@ -31,7 +31,7 @@
 
 .header-nav {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   gap: 12px;
 }
 
@@ -49,6 +49,13 @@
   font-size: 1rem;
   transition: all 0.2s ease;
   border: 2px solid rgba(255, 255, 255, 0.55);
+}
+
+/* On phones the buttons wrap into two columns; let an odd last one span the row instead of sitting alone. */
+@media (max-width: 520px) {
+  .nav-link:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 .nav-link:hover {

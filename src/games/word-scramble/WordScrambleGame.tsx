@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
-import { saveSessionScore, recordRoundAnswer, getAnswerCount, revealSessionAnswer, getSessionGameState, advanceRound, endSession, getRoundLeaderboard } from '../../sessions'
+import type { SessionState } from '../../sessionHooks'
 import {
   DIFFICULTY_CONFIG,
   createGame,
@@ -14,6 +14,8 @@ import {
   type Game,
   type RoundData,
 } from './api'
+import { LetterPad } from './LetterPad'
+import WordScrambleSession from './WordScrambleSession'
 
 interface Outcome {
   correct: boolean
@@ -27,59 +29,37 @@ interface Outcome {
 
 interface WordScrambleGameProps {
   participant?: string
-  sessionState?: {
-    code: string
-    sessionId: string
-    playerId: string
-    name: string
-    gameId: string
-    difficulty: Difficulty
-  }
+  sessionState?: SessionState
 }
 
 const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium: 'bell', hard: 'crown' }
 
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong')
 
-interface RoundProps {
+interface SoloRoundProps {
   gameId: string
   round: RoundData
   total: number
   timeLimit: number
   score: number
-  isGameMaster?: boolean
   onResolved: (o: Outcome) => void
   onNext: (o: Outcome) => Promise<void>
-  onSessionEnded?: (ended: boolean) => void
-  sessionState?: {
-    code: string
-    sessionId: string
-    playerId: string
-    name: string
-    gameId: string
-    difficulty: string
-  }
 }
 
-function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolved, onNext, sessionState, onSessionEnded }: RoundProps) {
-  const [tiles, setTiles] = useState(() => [...round.letters].map((ch, id) => ({ id, ch })))
+/** One word of a solo game. The server records its own start time for scoring; this countdown only drives the display. */
+function SoloRound({ gameId, round, total, timeLimit, score, onResolved, onNext }: SoloRoundProps) {
   const [answer, setAnswer] = useState('')
   const [hint, setHint] = useState(round.hint)
   const [hints, setHints] = useState({ used: 0, max: 3 })
   const [outcome, setOutcome] = useState<Outcome | null>(null)
-  const [answerCount, setAnswerCount] = useState({ answered: 0, total: 0 })
   const [wrong, setWrong] = useState(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [remaining, setRemaining] = useState(timeLimit)
-  const [answerLocked, setAnswerLocked] = useState(false)
-  const [answerRevealed, setAnswerRevealed] = useState(false)
-  const [revealedWord, setRevealedWord] = useState('')
-  const [lastRoundNumber, setLastRoundNumber] = useState(0)
-  const [leaderboard, setLeaderboard] = useState<any[]>([])
   const inputRef = useRef<HTMLInputElement>(null)
   const nextRef = useRef<HTMLButtonElement>(null)
   const timeUpRef = useRef<() => void>(() => {})
+  const solved = outcome !== null
 
   const resolve = (o: Outcome) => {
     setOutcome(o)
@@ -98,158 +78,44 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       setBusy(false)
     }
   }
+
   useEffect(() => {
     timeUpRef.current = () => void skipRound(true)
   })
 
-  // The server records its own start time for scoring; this countdown only drives the display and the time-up skip.
-  // Stop timer when all participants have answered
-  const solved = outcome !== null
   useEffect(() => {
-    if (solved || (answerCount.answered > 0 && answerCount.answered === answerCount.total)) return
+    if (solved) return
     const deadline = Date.now() + timeLimit * 1000
     const id = setInterval(() => {
       const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
       setRemaining(left)
       if (left <= 0) {
         clearInterval(id)
-        setAnswerLocked(true)
         timeUpRef.current()
       }
     }, 250)
     return () => clearInterval(id)
-  }, [solved, timeLimit, answerCount.answered, answerCount.total])
-
-  // Sync revealed word to backend when answer is revealed
-  useEffect(() => {
-    if (revealedWord && sessionState && isGameMaster === false) {
-      void revealSessionAnswer(sessionState.code, revealedWord).catch(() => {})
-    }
-  }, [revealedWord, sessionState, isGameMaster])
-
-  // Poll for revealed answer from Game Master (participants)
-  useEffect(() => {
-    if (!sessionState || isGameMaster || answerRevealed) return
-    const timer = setInterval(async () => {
-      try {
-        const state = await getSessionGameState(sessionState.code)
-        if (state.answerRevealed) {
-          setAnswerRevealed(true)
-          if (state.answerRevealed !== 'revealed') {
-            setRevealedWord(state.answerRevealed)
-          }
-        }
-      } catch {
-        // Silently fail
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [sessionState, isGameMaster, answerRevealed])
-
-  // Poll answer count for Game Master
-  useEffect(() => {
-    if (!sessionState || isGameMaster === false || !sessionState.name) return
-    const timer = setInterval(async () => {
-      try {
-        const count = await getAnswerCount(sessionState.code)
-        setAnswerCount(count)
-      } catch {
-        // Silently fail
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [sessionState, isGameMaster])
-
-  // Poll for round advances (participants only)
-  useEffect(() => {
-    if (!sessionState || isGameMaster) return
-    const timer = setInterval(async () => {
-      try {
-        const state = await getSessionGameState(sessionState.code)
-        if (state.sessionEnded) {
-          if (onSessionEnded) onSessionEnded(true)
-          return
-        }
-        if (state.currentRound !== undefined && state.currentRound > lastRoundNumber) {
-          setLastRoundNumber(state.currentRound)
-          // Reset round state for next round
-          setOutcome(null)
-          setAnswer('')
-          setWrong(0)
-          setRemaining(timeLimit)
-          setAnswerLocked(false)
-          setAnswerRevealed(false)
-          setRevealedWord('')
-          setError('')
-        }
-      } catch {
-        // Silently fail
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [sessionState, isGameMaster, lastRoundNumber, timeLimit, onSessionEnded])
-
-  // Load round leaderboard when outcome occurs or when Game Master reveals answer
-  useEffect(() => {
-    if ((outcome || (isGameMaster && answerRevealed)) && sessionState) {
-      void getRoundLeaderboard(sessionState.code).then(setLeaderboard).catch(() => {})
-    }
-  }, [outcome, answerRevealed, isGameMaster, sessionState])
-
-  // Poll leaderboard for real-time updates (when answer is revealed or outcome exists)
-  useEffect(() => {
-    if (!sessionState || (!outcome && !(isGameMaster && answerRevealed))) return
-    const timer = setInterval(async () => {
-      try {
-        const board = await getRoundLeaderboard(sessionState.code)
-        setLeaderboard(board)
-      } catch {
-        // Silently fail
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [outcome, answerRevealed, isGameMaster, sessionState])
+  }, [solved, timeLimit])
 
   useEffect(() => {
     if (solved) nextRef.current?.focus()
     else inputRef.current?.focus()
   }, [solved])
 
-  const usedIds = useMemo(() => {
-    const used = new Set<number>()
-    for (const ch of answer) {
-      const tile = tiles.find((t) => t.ch === ch && !used.has(t.id))
-      if (tile) used.add(tile.id)
-    }
-    return used
-  }, [answer, tiles])
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (busy || solved || answer.length === 0 || answerLocked || remaining === 0) return
+  const submit = async () => {
+    if (busy || solved || answer.length === 0 || remaining === 0) return
     setBusy(true)
     setError('')
     try {
       const r = await apiGuess(gameId, answer)
       if (r.correct) {
         resolve({ correct: true, word: r.word, points: r.points, timeUp: false, finished: r.finished, score: r.score, correctCount: r.correctCount })
-        setRevealedWord(r.word)
-        setAnswerLocked(true)
-        // Record when participant answers
-        if (!isGameMaster && sessionState?.playerId && sessionState?.name) {
-          await recordRoundAnswer(sessionState.code, sessionState.playerId, sessionState.name, true).catch(() => {})
-        }
       } else {
         setWrong((w) => w + 1)
         setAnswer('')
-        setAnswerLocked(true)
-        // Record when participant answers (even if wrong)
-        if (!isGameMaster && sessionState?.playerId && sessionState?.name) {
-          await recordRoundAnswer(sessionState.code, sessionState.playerId, sessionState.name, true).catch(() => {})
-        }
       }
-    } catch (e2) {
-      setError(errMsg(e2))
+    } catch (e) {
+      setError(errMsg(e))
     } finally {
       setBusy(false)
     }
@@ -268,16 +134,6 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
       setBusy(false)
     }
   }
-
-  const shuffleTiles = () =>
-    setTiles((t) => {
-      const copy = [...t]
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1))
-        ;[copy[i], copy[j]] = [copy[j], copy[i]]
-      }
-      return copy
-    })
 
   const goNext = async () => {
     if (!outcome || busy) return
@@ -323,21 +179,6 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
         Theme: <strong>{round.theme}</strong> ({round.letters.length} letters)
       </p>
 
-      <div className="tiles" role="group" aria-label={`Scrambled letters: ${tiles.map((t) => t.ch).join(' ')}`}>
-        {tiles.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className="tile"
-            disabled={solved || usedIds.has(t.id) || isGameMaster}
-            onClick={() => setAnswer((a) => a + t.ch)}
-            aria-label={`Letter ${t.ch}`}
-          >
-            {t.ch}
-          </button>
-        ))}
-      </div>
-
       <p className="mask hint-line" aria-label={`Hint: ${hints.used} letters revealed`}>
         {hint}
       </p>
@@ -348,239 +189,35 @@ function Round({ gameId, round, total, timeLimit, score, isGameMaster, onResolve
         </span>
       </p>
 
-      {!solved && (
-        <>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
-            {answerCount.total === 0 || answerCount.answered < answerCount.total ? (
-              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: remaining <= 10 ? '#d32f2f' : '#333' }}>
-                ⏱️ Time: {remaining}s
-              </div>
-            ) : (
-              <div style={{ fontSize: '1.1rem', fontWeight: 'bold', color: '#2e7d32' }}>
-                ✓ All answered
-              </div>
-            )}
-            {isGameMaster && (
-              <div style={{ fontSize: '1rem', fontWeight: 'bold', color: '#666' }}>
-                👥 Answered: {answerCount.answered}/{answerCount.total}
-              </div>
-            )}
-            {isGameMaster && (
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!answerRevealed && !revealedWord) {
-                    // If revealing for first time, get the answer from skip
-                    try {
-                      const r = await apiSkip(gameId)
-                      setRevealedWord(r.word)
-                      setAnswerRevealed(true)
-                    } catch (e) {
-                      setError(errMsg(e))
-                    }
-                  } else {
-                    setAnswerRevealed(!answerRevealed)
-                  }
-                }}
-                style={{
-                  padding: '8px 16px',
-                  background: answerRevealed ? '#b45309' : '#1565c0',
-                  color: 'white',
-                  border: 'none',
-                  borderRadius: '6px',
-                  cursor: 'pointer',
-                  fontWeight: 'bold',
-                }}
-              >
-                {answerRevealed ? '✓ Answer Revealed' : 'Reveal Answer'}
-              </button>
-            )}
-          </div>
-
-          {answerRevealed && (
-            <div style={{
-              padding: '12px 16px',
-              background: '#e8f5e9',
-              border: '2px solid #4caf50',
-              borderRadius: '8px',
-              marginBottom: '16px',
-              textAlign: 'center',
-              fontSize: '1.1rem',
-              fontWeight: 'bold',
-              color: '#2e7d32',
-            }}>
-              {revealedWord ? `📝 The answer is: ${revealedWord}` : 'Answer revealed by Game Master'}
-            </div>
-          )}
-
-          <form onSubmit={(e) => void submit(e)} className="guess-form">
-            <label htmlFor="answer">Your answer</label>
-            <input
-              id="answer"
-              ref={inputRef}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase().slice(0, round.letters.length))}
-              autoComplete="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              maxLength={round.letters.length}
-              disabled={answerLocked || remaining === 0 || isGameMaster}
-            />
-            <button type="submit" className="primary" disabled={busy || answer.length === 0 || answerLocked || remaining === 0 || isGameMaster}>
-              {answerLocked ? '✓ Answer Locked' : 'Check'}
-            </button>
-          </form>
-          <div className="actions">
-            <button type="button" onClick={() => setAnswer((a) => a.slice(0, -1))} disabled={!answer}>
-              Delete
-            </button>
-            <button type="button" onClick={() => setAnswer('')} disabled={!answer}>
-              Clear
-            </button>
-            <button type="button" onClick={shuffleTiles}>
-              <Icon name="shuffle" size={20} /> Shuffle
-            </button>
-            {isGameMaster && (
-              <button type="button" onClick={() => void requestHint()} disabled={busy || hints.used >= hints.max}>
-                <Icon name="lightBulb" size={20} /> Hint ({hints.max - hints.used} left)
-              </button>
-            )}
-            {isGameMaster && (
-              <button type="button" onClick={() => void skipRound(false)} disabled={busy}>
-                Skip
-              </button>
-            )}
-          </div>
-        </>
-      )}
-
-      {(sessionState || isGameMaster) && leaderboard.length > 0 && (
-        <section style={{
-          background: '#f9f9f9',
-          border: '2px solid #9db8f0',
-          borderRadius: '12px',
-          padding: '16px',
-          marginTop: '16px',
-        }}>
-          <h3 style={{ marginTop: 0, marginBottom: '12px', textAlign: 'center' }}>
-            <Icon name="trophy" size={24} /> Round Scores
-          </h3>
-          <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {leaderboard.map((player, idx) => (
-              <li
-                key={player.name}
-                style={{
-                  padding: '12px 16px',
-                  background: idx === 0 ? '#fff9e6' : '#fff',
-                  border: `1px solid ${idx === 0 ? '#ffc107' : '#ddd'}`,
-                  borderRadius: '8px',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  fontWeight: idx === 0 ? 'bold' : 'normal',
-                }}
-              >
-                <span>#{idx + 1} {player.name}</span>
-                <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>+{player.score} pts</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-
-      {isGameMaster && answerRevealed && answerCount.answered === answerCount.total && answerCount.total > 0 && !solved && (
-        <div style={{ display: 'flex', gap: '12px', justifyContent: 'center', flexWrap: 'wrap', marginTop: '16px' }}>
-          <button 
-            type="button" 
-            onClick={async () => {
-              if (sessionState) {
-                try {
-                  await endSession(sessionState.code)
-                  onSessionEnded?.(true)
-                } catch (e) {
-                  console.error('Failed to end session:', e)
-                }
-              }
-            }}
-            style={{
-              padding: '12px 24px',
-              fontSize: '1rem',
-              fontWeight: 'bold',
-              background: '#d32f2f',
-              color: 'white',
-              border: 'none',
-              borderRadius: '6px',
-              cursor: 'pointer',
-            }}
-          >
-            End Session
-          </button>
-          <button 
-            ref={nextRef} 
-            type="button" 
-            className="primary" 
-            disabled={busy}
-            onClick={async () => {
-              if (sessionState) {
-                try {
-                  await advanceRound(sessionState.code)
-                } catch (e) {
-                  console.error('Failed to advance round:', e)
-                }
-              }
-              await goNext()
-            }}
-            style={{
-              padding: '12px 24px',
-              fontSize: '1rem',
-              fontWeight: 'bold',
-              background: '#2e7d32',
-            }}
-          >
-            Next Round
-          </button>
-        </div>
-      )}
+      <LetterPad
+        letters={round.letters}
+        answer={answer}
+        onAnswer={setAnswer}
+        onSubmit={() => void submit()}
+        disabled={solved || remaining === 0}
+        busy={busy}
+        inputRef={inputRef}
+      >
+        <button type="button" onClick={() => void requestHint()} disabled={busy || solved || hints.used >= hints.max}>
+          <Icon name="lightBulb" size={20} /> Hint ({hints.max - hints.used} left)
+        </button>
+        <button type="button" onClick={() => void skipRound(false)} disabled={busy || solved}>
+          Give up
+        </button>
+      </LetterPad>
 
       {solved && (
-        <>
-          {isGameMaster && (
-            <button 
-              ref={nextRef} 
-              type="button" 
-              className="primary" 
-              disabled={busy}
-              onClick={() => void goNext()}
-              style={{
-                padding: '12px 24px',
-                fontSize: '1rem',
-                fontWeight: 'bold',
-              }}
-            >
-              {outcome.finished ? 'See results' : 'Next Round'}
-            </button>
-          )}
-
-          {!isGameMaster && (
-            <div style={{
-              padding: '16px',
-              background: '#e3f2fd',
-              border: '2px solid #2196F3',
-              borderRadius: '8px',
-              textAlign: 'center',
-              fontSize: '1rem',
-              color: '#1565c0',
-            }}>
-              Waiting for Game Master to proceed to next round...
-            </div>
-          )}
-        </>
+        <div style={{ marginTop: '16px', textAlign: 'center' }}>
+          <button ref={nextRef} type="button" className="primary" disabled={busy} onClick={() => void goNext()}>
+            {outcome.finished ? 'See results' : 'Next Round'}
+          </button>
+        </div>
       )}
     </section>
   )
 }
 
-function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) {
+function WordScrambleSolo({ participant }: { participant?: string }) {
   const [game, setGame] = useState<Game | null>(null)
   const [round, setRound] = useState<RoundData | null>(null)
   const [score, setScore] = useState(0)
@@ -588,38 +225,6 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
   const [finished, setFinished] = useState(false)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState('')
-  const [sessionEnded, setSessionEnded] = useState(false)
-  const navigate = useNavigate()
-
-  // The Game Master ending the session sends everyone, host included, back home.
-  useEffect(() => {
-    if (sessionEnded) navigate('/', { replace: true })
-  }, [sessionEnded, navigate])
-
-  // Auto-start when joining via session
-  useEffect(() => {
-    if (sessionState && sessionState.difficulty && !game) {
-      void start(sessionState.difficulty as Difficulty)
-    }
-  }, [sessionState, game])
-
-  // Sync round to server state (participants only)
-  useEffect(() => {
-    if (!sessionState || sessionState.name === 'Game Master' || !game || !round) return
-    const timer = setInterval(async () => {
-      try {
-        const state = await getSessionGameState(sessionState.code)
-        if (state.currentRound !== undefined && state.currentRound !== round.index) {
-          // Participant round is out of sync, need to fetch the correct round
-          const r = await apiNext(game.gameId)
-          setRound(r.round)
-        }
-      } catch {
-        // Silently fail
-      }
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [sessionState, game, round])
 
   const start = async (d: Difficulty) => {
     setLoading(true)
@@ -663,6 +268,30 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
           ? { icon: 'lightBulb', label: 'Getting There' }
           : { icon: 'snowman', label: 'Keep Practicing' }
 
+  const levels = (
+    <div className="levels">
+      {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
+        <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
+          <span className="level-icon">
+            <Icon name={LEVEL_ICONS[d]} size={48} />
+          </span>
+          <span className="level-text">
+            <strong>{DIFFICULTY_CONFIG[d].label}</strong>
+            <span>{DIFFICULTY_CONFIG[d].description}</span>
+          </span>
+          <span className="level-mult">
+            <span aria-hidden="true" className="level-stars">
+              {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
+                <Icon key={i} name="star" size={18} />
+              ))}
+            </span>
+            <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+
   return (
     <div className="game">
       <header>
@@ -675,30 +304,10 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
         <p className="tagline">Unscramble the letters before time runs out</p>
       </header>
 
-      {!game && !sessionState && (
+      {!game && (
         <section aria-labelledby="pick" className="card">
           <h2 id="pick">Choose a difficulty</h2>
-          <div className="levels">
-            {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
-              <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
-                <span className="level-icon">
-                  <Icon name={LEVEL_ICONS[d]} size={48} />
-                </span>
-                <span className="level-text">
-                  <strong>{DIFFICULTY_CONFIG[d].label}</strong>
-                  <span>{DIFFICULTY_CONFIG[d].description}</span>
-                </span>
-                <span className="level-mult">
-                  <span aria-hidden="true" className="level-stars">
-                    {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
-                      <Icon key={i} name="star" size={18} />
-                    ))}
-                  </span>
-                  <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
-                </span>
-              </button>
-            ))}
-          </div>
+          {levels}
           <p role="status" aria-live="polite" className={`feedback ${loadError ? 'bad' : ''}`}>
             {loading ? 'Loading words…' : loadError}
           </p>
@@ -709,31 +318,16 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
         </section>
       )}
 
-      {!game && sessionState && (
-        <section className="card" style={{ textAlign: 'center' }}>
-          <p role="status">Loading game…</p>
-        </section>
-      )}
-
-      {sessionEnded && (
-        <section className="card" style={{ textAlign: 'center' }}>
-          <p role="status">The session has ended. Returning home…</p>
-        </section>
-      )}
-
-      {game && round && !finished && !sessionEnded && (
-        <Round
+      {game && round && !finished && (
+        <SoloRound
           key={`${game.gameId}-${round.index}`}
           gameId={game.gameId}
           round={round}
           total={game.total}
           timeLimit={game.timeLimit}
           score={score}
-          isGameMaster={sessionState?.name === 'Game Master'}
           onResolved={onResolved}
           onNext={onNext}
-          sessionState={sessionState}
-          onSessionEnded={setSessionEnded}
         />
       )}
 
@@ -757,49 +351,29 @@ function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) 
               type="button"
               onClick={async () => {
                 try {
-                  if (sessionState) {
-                    await saveSessionScore(sessionState.code, sessionState.playerId, sessionState.name, 'word-scramble', score, game.maxScore, correctCount, game.total)
-                  } else if (participant) {
-                    await saveScore(participant, 'word-scramble', score, game.maxScore, correctCount, game.total)
-                  }
+                  if (participant) await saveScore(participant, 'word-scramble', score, game.maxScore, correctCount, game.total)
                 } catch {
-                  // Error saving score, but game is finished—don't block
+                  // The game is finished; a failed save shouldn't block the player.
                 }
                 setGame(null)
               }}
             >
-              {sessionState ? 'Back to Session' : 'Change difficulty'}
+              Change difficulty
             </button>
           </div>
 
           <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '2px solid #ddd' }}>
             <h3 style={{ marginTop: 0 }}>Choose Another Difficulty</h3>
-            <div className="levels">
-              {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
-                <button key={d} type="button" className={`level ${d}`} disabled={loading} onClick={() => void start(d)}>
-                  <span className="level-icon">
-                    <Icon name={LEVEL_ICONS[d]} size={48} />
-                  </span>
-                  <span className="level-text">
-                    <strong>{DIFFICULTY_CONFIG[d].label}</strong>
-                    <span>{DIFFICULTY_CONFIG[d].description}</span>
-                  </span>
-                  <span className="level-mult">
-                    <span aria-hidden="true" className="level-stars">
-                      {Array.from({ length: DIFFICULTY_CONFIG[d].multiplier }, (_, i) => (
-                        <Icon key={i} name="star" size={18} />
-                      ))}
-                    </span>
-                    <span>×{DIFFICULTY_CONFIG[d].multiplier} points</span>
-                  </span>
-                </button>
-              ))}
-            </div>
+            {levels}
           </div>
         </section>
       )}
     </div>
   )
+}
+
+function WordScrambleGame({ participant, sessionState }: WordScrambleGameProps) {
+  return sessionState ? <WordScrambleSession sessionState={sessionState} /> : <WordScrambleSolo participant={participant} />
 }
 
 export default WordScrambleGame

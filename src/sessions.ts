@@ -82,6 +82,8 @@ export interface SessionGameState {
   maxAttempts?: number
   /** Title pattern including the first letter; only present once the final clue is unlocked. */
   hint?: string
+  /** Category of the answer; only present once clue 2 is unlocked. */
+  theme?: string
   roundSeconds?: number
   serverNow?: number
   roundOver?: boolean
@@ -93,10 +95,12 @@ export interface SessionGameState {
 
 const STATE_CACHE_MS = 900
 const stateCache = new Map<string, { at: number; request: Promise<SessionGameState> }>()
+const stateEtags = new Map<string, { etag: string; state: SessionGameState }>()
 
 /**
  * Concurrent callers (several components polling the same session) share one request; results are reused for
- * under a second. Pass `fresh` to always hit the server.
+ * under a second. Pass `fresh` to always hit the server. Unchanged state comes back as a 304 and the previous
+ * object is returned as is, so callers can detect "nothing changed" by identity.
  */
 export function getSessionGameState(code: string, playerId?: string, fresh = false): Promise<SessionGameState> {
   const key = `${code}:${playerId ?? ''}`
@@ -104,9 +108,22 @@ export function getSessionGameState(code: string, playerId?: string, fresh = fal
   if (!fresh && cached && Date.now() - cached.at < STATE_CACHE_MS) return cached.request
 
   const query = playerId ? `?playerId=${encodeURIComponent(playerId)}` : ''
-  const request = fetch(`/api/sessions/${code}/state${query}`).then((res) => {
+  const known = stateEtags.get(key)
+  const request = fetch(`/api/sessions/${code}/state${query}`, {
+    headers: known ? { 'If-None-Match': known.etag } : {},
+  }).then(async (res) => {
+    const serverNow = Number(res.headers.get('X-Server-Time')) || undefined
+    if (res.status === 304 && known) {
+      // Only the clock moved; keep the same object but refresh it for offset calculations.
+      if (serverNow) known.state.serverNow = serverNow
+      return known.state
+    }
     if (!res.ok) throw new Error('Failed to load game state')
-    return res.json() as Promise<SessionGameState>
+    const state = (await res.json()) as SessionGameState
+    const etag = res.headers.get('ETag')
+    if (etag) stateEtags.set(key, { etag, state })
+    else stateEtags.delete(key)
+    return state
   })
   stateCache.set(key, { at: Date.now(), request })
   // A failed request must not be served from the cache.

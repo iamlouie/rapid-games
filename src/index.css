@@ -1,6 +1,6 @@
 :root {
-  /* Base text size grows with the screen: 16px on phones up to 22px on large displays. */
-  font: clamp(16px, 14px + 0.45vw, 22px) / 1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
+  /* Base text size grows with the screen: 16px on phones up to 26px on very large displays. */
+  font: clamp(16px, 14px + 0.45vw, 26px) / 1.5 system-ui, 'Segoe UI', Roboto, sans-serif;
   color: #f5f5f5;
   background: #0b1d3a;
   color-scheme: dark;
@@ -28,7 +28,8 @@ svg {
 }
 
 #root {
-  width: min(42rem, 100%);
+  /* Full width on phones; the column widens with the viewport (and with the text size) on larger screens. */
+  width: min(100%, 36rem + 30vw);
   margin: 0 auto;
   padding: clamp(12px, 3vw, 32px) clamp(12px, 3vw, 24px) 48px;
   position: relative;

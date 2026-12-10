@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.js'
 import { CATALOG } from './catalog.js'
 import { isCorrect, maskTitle, scoreFor, shuffle } from './game.js'
+import { WORDS } from './scramble.js'
 
 const fakeResolver = async (q) => `https://audio-ssl.itunes.apple.com/${encodeURIComponent(q)}.m4a`
 
@@ -116,6 +117,26 @@ describe('multiplayer sessions', () => {
     const guess = (p, text) => request(app).post(`/api/sessions/${code}/guess`).send({ playerId: p.playerId, guess: text })
     return { app, code, host, players, expected, songs, guess }
   }
+
+  it('answers an unchanged state poll with 304 and still reports the server clock', async () => {
+    const { app, code, host, players } = await setup()
+    const url = `/api/sessions/${code}/state`
+    const first = await request(app).get(url)
+    expect(first.headers.etag).toBeTruthy()
+
+    const unchanged = await request(app).get(url).set('If-None-Match', first.headers.etag)
+    expect(unchanged.status).toBe(304)
+    expect(Number(unchanged.headers['x-server-time'])).toBeGreaterThan(0)
+
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+    const changed = await request(app).get(url).set('If-None-Match', first.headers.etag)
+    expect(changed.status).toBe(200)
+    expect(changed.body.roundStartedAt).not.toBeNull()
+
+    // Each player's view is separate, so one player's tag never validates another's response.
+    const mine = await request(app).get(url).query({ playerId: players[0].playerId })
+    expect(mine.headers.etag).not.toBe(changed.headers.etag)
+  })
 
   it('gives everyone the same game and scores a correct participant answer as correct', async () => {
     const { app, code, host, players, expected, guess } = await setup()
@@ -364,5 +385,52 @@ describe('multiplayer sessions', () => {
     const restarted = await request(app).get(`/api/sessions/${code}/state`)
     expect(restarted.body).toMatchObject({ started: true, finished: false, currentRound: 0, roundStartedAt: null, difficulty: 'hard' })
     expect(restarted.body.gameId).not.toBe(firstGameId)
+  })
+})
+
+describe('Word Scramble sessions', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('shares one game, hides the theme and first letter until their clues unlock, and scores by speed', async () => {
+    const app = createApp({ resolvePreview: fakeResolver })
+    const { body: created } = await request(app).post('/api/sessions').send({ gameId: 'word-scramble', difficulty: 'easy' })
+    const { code, hostToken } = created
+    const host = (req) => req.set('X-Host-Token', hostToken)
+    const ann = (await request(app).post(`/api/sessions/${code}/join`).send({ name: 'Ann' })).body
+    const bob = (await request(app).post(`/api/sessions/${code}/join`).send({ name: 'Bob' })).body
+
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    const answer = shuffle(WORDS.easy)[0].word
+    await host(request(app).post(`/api/sessions/${code}/start`)).send({ difficulty: 'easy' })
+    vi.restoreAllMocks()
+
+    const game = (await request(app).get(`/api/sessions/${code}/game`)).body
+    expect(game.rounds[0].letters).toHaveLength(answer.length)
+    expect(JSON.stringify(game)).not.toContain(answer)
+    expect(JSON.stringify(game)).not.toContain('theme')
+
+    const guess = (p, text) => request(app).post(`/api/sessions/${code}/guess`).send({ playerId: p.playerId, guess: text })
+    expect((await guess(ann, answer)).status).toBe(409)
+    await host(request(app).post(`/api/sessions/${code}/round-start`))
+
+    const stateOf = async () => (await request(app).get(`/api/sessions/${code}/state`)).body
+    expect(await stateOf()).toMatchObject({ clues: 1 })
+    expect((await stateOf()).theme).toBeUndefined()
+
+    await host(request(app).post(`/api/sessions/${code}/clue`))
+    const clue2 = await stateOf()
+    expect(typeof clue2.theme).toBe('string')
+    expect(clue2.hint).toBeUndefined()
+
+    await host(request(app).post(`/api/sessions/${code}/clue`))
+    expect((await stateOf()).hint).toBe(maskTitle(answer, true))
+
+    expect((await guess(ann, '123')).status).toBe(400)
+    expect((await guess(ann, 'zzzz')).body).toMatchObject({ correct: false, attemptsLeft: 2 })
+    const right = await guess(bob, answer.toLowerCase())
+    expect(right.body).toMatchObject({ correct: true, title: answer })
+    // Clue 3 band tops out at 30 points.
+    expect(right.body.points).toBeLessThanOrEqual(30)
+    expect(right.body.points).toBeGreaterThanOrEqual(10)
   })
 })

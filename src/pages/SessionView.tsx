@@ -67,7 +67,7 @@ function SessionView() {
         state: { ...playerState, difficulty: state.difficulty ?? playerState.difficulty },
       })
       return true
-    }, 1000)
+    }, 3000)
   }, [code, playerState, isGameMaster, navigate])
 
   // Only the Game Master sees the participant list, so only the Game Master fetches it.
@@ -82,7 +82,7 @@ function SessionView() {
       } finally {
         setLoading(false)
       }
-    }, 2000)
+    }, 5000)
   }, [code, isGameMaster])
 
   if (!playerState || !code) {

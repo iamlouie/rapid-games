@@ -1,15 +1,19 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Icon } from '../Icon'
 import { GAMES } from '../games/registry'
 import { createSession } from '../sessions'
 
 function CreateSession() {
   const [step, setStep] = useState<'game' | 'created'>('game')
-  const [selectedGame, setSelectedGame] = useState<string | null>(null)
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const requestedGame = searchParams.get('game')
+  const preselectedGame = GAMES.some((g) => g.id === requestedGame) ? requestedGame : null
+  const [selectedGame, setSelectedGame] = useState<string | null>(preselectedGame)
   const [code, setCode] = useState<string | null>(null)
   const [copied, setCopied] = useState('')
-  const navigate = useNavigate()
+  const autoCreateStarted = useRef(false)
 
   const copyCode = async (value: string) => {
     try {
@@ -20,15 +24,41 @@ function CreateSession() {
     }
   }
 
-  const handleGameSelect = async (gameId: string) => {
-    setSelectedGame(gameId)
+  const createForGame = async (gameId: string) => {
     try {
       const { code: sessionCode } = await createSession(gameId, 'easy')
       setCode(sessionCode)
       setStep('created')
     } catch {
+      setSelectedGame(null)
       setCopied('Could not create the session. Please try again.')
     }
+  }
+
+  const handleGameSelect = (gameId: string) => {
+    setSelectedGame(gameId)
+    void createForGame(gameId)
+  }
+
+  // Arriving from a game card on the home page: create the session straight away.
+  // The ref keeps React StrictMode's double effect run from creating two sessions.
+  useEffect(() => {
+    if (!preselectedGame || autoCreateStarted.current) return
+    autoCreateStarted.current = true
+    void createForGame(preselectedGame)
+  }, [preselectedGame])
+
+  if (step === 'game' && selectedGame) {
+    return (
+      <section aria-labelledby="create-title" className="card">
+        <h2 id="create-title">
+          <Icon name="partyPopper" size={32} /> Creating session…
+        </h2>
+        <p role="status" className="loading">
+          Setting up {GAMES.find((g) => g.id === selectedGame)?.title}…
+        </p>
+      </section>
+    )
   }
 
   if (step === 'game') {
@@ -41,7 +71,7 @@ function CreateSession() {
         <p role="alert" className="feedback bad">
           {copied}
         </p>
-        <div style={{ display: 'grid', gap: '12px' }}>
+        <div style={{ display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))' }}>
           {GAMES.map((game) => (
             <button
               key={game.id}

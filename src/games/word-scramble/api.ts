@@ -22,6 +22,19 @@ export interface Game {
   round: RoundData
 }
 
+/** One round of a multiplayer game; the theme and answer stay on the server until their clue unlocks. */
+export interface SessionRound {
+  letters: string
+  hint: string
+}
+
+export interface SessionGame {
+  gameId: string
+  difficulty: Difficulty
+  total: number
+  rounds: SessionRound[]
+}
+
 interface Progress {
   correctCount: number
   finished: boolean

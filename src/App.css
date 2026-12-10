@@ -26,7 +26,7 @@
   display: grid;
   gap: 16px;
   margin: 20px auto;
-  max-width: 600px;
+  width: 100%;
 }
 
 .session-header {
@@ -170,16 +170,19 @@ svg {
   text-align: center;
 }
 
+/* One column on phones; extra columns appear as the screen gets wider. */
 .game-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: 16px;
 }
 
 .game-card {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 20px;
   background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
@@ -203,15 +206,16 @@ a.game-card:hover {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 70px;
-  height: 70px;
+  width: 4.5rem;
+  height: 4.5rem;
 }
 
 .game-card-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  flex: 1;
+  flex: 1 1 16rem;
+  min-width: 0;
 }
 
 @media (max-width: 520px) {
@@ -221,8 +225,8 @@ a.game-card:hover {
     padding: 16px;
   }
   .game-card-icon {
-    width: 48px;
-    height: 48px;
+    width: 3rem;
+    height: 3rem;
   }
   .game-card-cta {
     width: 100%;
@@ -248,8 +252,8 @@ a.game-card:hover {
   align-items: center;
   gap: 6px;
   font-weight: 800;
-  color: #8f1621;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .tags {
@@ -339,6 +343,10 @@ h2 {
 }
 
 .card {
+  /* Keeps forms and gameplay readable on very wide screens. */
+  max-width: 56rem;
+  width: 100%;
+  margin-inline: auto;
   background: linear-gradient(#ffffff, #f3f7ff);
   color: #1b1b1b;
   border-radius: 20px;
@@ -582,8 +590,8 @@ button.primary:hover:not(:disabled) {
 }
 
 .tile {
-  width: clamp(40px, 11vw, 56px);
-  height: clamp(44px, 12vw, 60px);
+  width: clamp(2.5rem, 11vw, 3.5rem);
+  height: clamp(2.75rem, 12vw, 3.75rem);
   padding: 0;
   font-size: clamp(1.3rem, 5vw, 1.7rem);
   font-weight: 800;
@@ -734,6 +742,16 @@ button.primary:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+.clue-theme {
+  margin: 10px 0 0;
+  padding: 8px 12px;
+  background: #fff;
+  border: 3px solid #1565c0;
+  border-radius: 10px;
+  color: #0d2f66;
+  font-size: 1.15rem;
+}
+
 .clue-info {
   margin: 8px 0 0;
   color: #333;
@@ -766,7 +784,7 @@ button.primary:hover:not(:disabled) {
   display: inline-flex;
   align-items: flex-end;
   gap: 4px;
-  height: 32px;
+  height: 2rem;
 }
 
 .bars i {
@@ -853,7 +871,7 @@ button.primary:hover:not(:disabled) {
 }
 
 .choice {
-  min-height: 56px;
+  min-height: 3.5rem;
 }
 
 .guess-form {

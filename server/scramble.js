@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Router } from 'express'
 import { MULTIPLIER } from './catalog.js'
-import { shuffle } from './game.js'
+import { shuffle, maskTitle } from './game.js'
 
 export const ROUNDS = 10
 const TIME_LIMITS = { easy: 45, medium: 60, hard: 75 }
@@ -138,6 +138,40 @@ export class ScrambleStore {
       maxScore: maxScoreFor(difficulty, rounds),
       round: this.publicRound(game),
     }
+  }
+
+  /** Builds one game for a whole session: every round's scrambled letters are public, answers stay on the server. */
+  createShared(difficulty) {
+    const base = this.create(difficulty)
+    const game = this.games.get(base.gameId)
+    return {
+      gameId: base.gameId,
+      difficulty,
+      total: base.total,
+      rounds: game.rounds.map((r) => ({ letters: r.letters, hint: maskTitle(r.word) })),
+    }
+  }
+
+  round(id, index) {
+    const round = this.get(id).rounds[index]
+    if (!round) throw httpError(404, 'Round not found')
+    return round
+  }
+
+  answer(id, index) {
+    return this.round(id, index).word
+  }
+
+  theme(id, index) {
+    return this.round(id, index).theme
+  }
+
+  size(id) {
+    return this.get(id).rounds.length
+  }
+
+  isCorrect(id, index, guess) {
+    return isValidAnswer(this.round(id, index).word, guess)
   }
 
   get(id) {

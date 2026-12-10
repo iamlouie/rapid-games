@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import {
   DIFFICULTY_CONFIG,
   MAX_CLUES,
@@ -13,57 +13,29 @@ import {
   type RoundData,
 } from './api'
 import { Link, useNavigate } from 'react-router-dom'
-import { startPolling } from '../../polling'
 import { Icon, type IconName } from '../../Icon'
 import { saveScore } from '../../leaderboard'
 import {
   advanceRound,
   endSession,
   getSessionGame,
-  getSessionGameState,
   revealSessionAnswer,
   startSessionGame,
   startSessionRound,
   submitSessionGuess,
   unlockSessionClue,
-  type SessionGameState,
-  type Standing,
 } from '../../sessions'
+import { CluePanel, Standings } from '../../sessionKit'
+import { signed, useLiveSession, type LiveSession, type SessionState } from '../../sessionHooks'
 
 type Outcome = { correct: boolean; points: number; title: string }
-
-interface SessionState {
-  code: string
-  sessionId: string
-  playerId: string
-  name: string
-  gameId: string
-  difficulty: Difficulty
-}
 
 interface ChristmasSongGameProps {
   participant?: string
   sessionState?: SessionState
 }
 
-interface LiveSession {
-  state: SessionGameState | null
-  /** Server clock minus local clock, so countdowns match across devices. */
-  offset: number
-  refresh: () => void
-}
-
 const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium: 'bell', hard: 'crown' }
-
-/** Formats points with an explicit sign for gains ("+35"); losses already carry "-". */
-const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
-
-/** Shows points earned this round and, separately, points lost to wrong guesses (e.g. "+35 -20"). */
-function roundLabel(p: Standing): string {
-  if (p.roundCorrect) return `${signed(p.roundPoints + p.roundPenalty)}${p.roundPenalty ? ` -${p.roundPenalty}` : ''}`
-  if (p.roundPenalty > 0) return `-${p.roundPenalty}`
-  return p.answered || p.attempts > 0 ? 'wrong' : 'no answer'
-}
 
 const SNOWFLAKES = Array.from({ length: 28 }, (_, i) => ({
   left: (i * 37) % 100,
@@ -115,30 +87,6 @@ function Confetti() {
       ))}
     </div>
   )
-}
-
-/**
- * Polls the session once a second and exposes the server's single view of the game.
- * Pauses while the tab is hidden to avoid needless requests.
- */
-function useLiveSession(sessionState?: SessionState, isGameMaster?: boolean): LiveSession {
-  const code = sessionState?.code
-  const playerId = isGameMaster ? undefined : sessionState?.playerId
-  const [snapshot, setSnapshot] = useState<{ state: SessionGameState | null; offset: number }>({ state: null, offset: 0 })
-  const [tick, setTick] = useState(0)
-
-  // Keeps polling after the game finishes so players notice when the Game Master starts another one.
-  useEffect(() => {
-    if (!code) return
-    return startPolling(async () => {
-      const state = await getSessionGameState(code, playerId, true)
-      setSnapshot({ state, offset: state.serverNow ? state.serverNow - Date.now() : 0 })
-      return !!state.sessionEnded
-    }, 1000)
-  }, [code, playerId, tick])
-
-  const refresh = useCallback(() => setTick((t) => t + 1), [])
-  return { ...snapshot, refresh }
 }
 
 interface PlayerProps {
@@ -205,106 +153,6 @@ function SnippetPlayer({ src, limit, onFirstPlay }: PlayerProps) {
         </p>
       )}
     </div>
-  )
-}
-
-interface CluePanelProps {
-  clues: number
-  seconds: number
-  pointsRange: [number, number] | null
-  pattern: string | null
-  patternHasLetters: boolean
-}
-
-/** Highlighted clue card shared by the Game Master and players: clue step, clip length, points and title pattern. */
-function CluePanel({ clues, seconds, pointsRange, pattern, patternHasLetters }: CluePanelProps) {
-  return (
-    <section className="clue-panel" aria-label="Current clue">
-      <div className="clue-head">
-        <ol className="clue-steps" aria-label={`Clue ${clues} of ${MAX_CLUES}`}>
-          {Array.from({ length: MAX_CLUES }, (_, i) => i + 1).map((n) => (
-            <li key={n} className={`clue-step ${n <= clues ? 'on' : ''} ${n === clues ? 'current' : ''}`} aria-current={n === clues ? 'step' : undefined}>
-              {n}
-            </li>
-          ))}
-        </ol>
-        <p className="clue-title">
-          Clue {clues} of {MAX_CLUES}
-        </p>
-      </div>
-      <p className="clue-detail">
-        You can hear the first <strong>{seconds} seconds</strong>.
-        {pointsRange && (
-          <>
-            {' '}
-            Correct answers earn <strong>{pointsRange[0]}-{pointsRange[1]} points</strong>.
-          </>
-        )}
-      </p>
-      {pattern ? (
-        <div key={pattern} className="clue-pattern-box">
-          <span className="clue-pattern-label">{patternHasLetters ? 'Title pattern with first letters' : 'Title pattern'}</span>
-          <p className="clue-pattern" aria-label={pattern.replace(/_/g, 'blank')}>
-            {pattern}
-          </p>
-        </div>
-      ) : (
-        <p className="clue-locked">The title pattern unlocks with clue 2.</p>
-      )}
-    </section>
-  )
-}
-
-interface StandingsProps {
-  rows: Standing[]
-  meId?: string
-  title: string
-  showRound: boolean
-}
-
-/** Ranked list of players; the heading labels the list for assistive tech. */
-function Standings({ rows, meId, title, showRound }: StandingsProps) {
-  const headingId = useId()
-  return (
-    <section
-      aria-labelledby={headingId}
-      style={{ background: '#f9f9f9', border: '2px solid #9db8f0', borderRadius: '12px', padding: '16px', marginTop: '16px' }}
-    >
-      <h3 id={headingId} style={{ marginTop: 0, marginBottom: '12px', textAlign: 'center' }}>
-        <Icon name="trophy" size={24} /> {title}
-      </h3>
-      <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {rows.map((p, idx) => (
-          <li
-            key={p.id}
-            style={{
-              padding: '12px 16px',
-              background: idx === 0 ? '#fff9e6' : '#fff',
-              border: `1px solid ${idx === 0 ? '#ffc107' : '#ddd'}`,
-              borderRadius: '8px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '12px',
-              fontWeight: idx === 0 ? 'bold' : 'normal',
-            }}
-          >
-            <span>
-              #{idx + 1} {p.name}
-              {p.id === meId && ' (you)'}
-            </span>
-            <span style={{ color: '#2e7d32', fontWeight: 'bold' }}>
-              {showRound && (
-                <>
-                  {roundLabel(p)} ·{' '}
-                </>
-              )}
-              {p.total} pts
-            </span>
-          </li>
-        ))}
-      </ol>
-    </section>
   )
 }
 
@@ -587,10 +435,16 @@ function Round({ gameId, index, round, total, score, streak, onFinish, isLast, i
       )}
       <CluePanel
         clues={clues}
-        seconds={SNIPPET_SECONDS[clues - 1]}
+        maxClues={MAX_CLUES}
+        detail={
+          <>
+            You can hear the first <strong>{SNIPPET_SECONDS[clues - 1]} seconds</strong>.
+          </>
+        }
         pointsRange={inSession && session?.maxPoints !== undefined ? [session.minPoints ?? 0, session.maxPoints] : null}
         pattern={showHint ? hintText : null}
-        patternHasLetters={clues >= MAX_CLUES}
+        patternLabel={clues >= MAX_CLUES ? 'Title pattern with first letters' : 'Title pattern'}
+        lockedText="The title pattern unlocks with clue 2."
       />
 
       {mine?.correct && <Confetti />}
