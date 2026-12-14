@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Avatar } from '../Avatar'
+import { AVATARS } from '../avatars'
 import { Icon } from '../Icon'
 import { joinSession } from '../sessions'
 
 function JoinSession() {
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
+  // Empty means "surprise me": the server picks one.
+  const [avatar, setAvatar] = useState('')
   const [step, setStep] = useState<'input' | 'joining'>('input')
   const [error, setError] = useState('')
   const codeInputRef = useRef<HTMLInputElement>(null)
@@ -26,7 +30,7 @@ function JoinSession() {
     setError('')
 
     try {
-      const result = await joinSession(trimmedCode, trimmedName)
+      const result = await joinSession(trimmedCode, trimmedName, avatar || undefined)
       navigate(`/session/${result.code}`, { state: result })
     } catch (e) {
       setStep('input')
@@ -79,6 +83,26 @@ function JoinSession() {
             style={{ width: '100%', marginTop: '6px' }}
           />
         </div>
+
+        <fieldset className="avatar-picker" disabled={step === 'joining'}>
+          <legend>Your avatar</legend>
+          <div role="radiogroup" aria-label="Choose your avatar" className="avatar-options">
+            {AVATARS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                role="radio"
+                aria-checked={avatar === a.id}
+                aria-label={a.label}
+                className={`avatar-option${avatar === a.id ? ' selected' : ''}`}
+                onClick={() => setAvatar(avatar === a.id ? '' : a.id)}
+              >
+                <Avatar id={a.id} size={44} />
+              </button>
+            ))}
+          </div>
+          <p className="hint">{avatar ? `You picked the ${AVATARS.find((a) => a.id === avatar)?.label}.` : 'Pick one, or we will surprise you.'}</p>
+        </fieldset>
 
         {error && (
           <p role="alert" className="feedback bad">

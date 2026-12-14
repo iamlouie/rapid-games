@@ -1,17 +1,27 @@
 import { Icon as Iconify } from '@iconify/react'
+import bear from '@iconify-icons/fluent-emoji-flat/bear'
 import bell from '@iconify-icons/fluent-emoji-flat/bell'
 import checkMark from '@iconify-icons/fluent-emoji-flat/check-mark-button'
 import christmasTree from '@iconify-icons/fluent-emoji-flat/christmas-tree'
 import crossMark from '@iconify-icons/fluent-emoji-flat/cross-mark'
 import crown from '@iconify-icons/fluent-emoji-flat/crown'
 import deer from '@iconify-icons/fluent-emoji-flat/deer'
+import downArrow from '@iconify-icons/fluent-emoji-flat/down-arrow'
 import fire from '@iconify-icons/fluent-emoji-flat/fire'
+import fox from '@iconify-icons/fluent-emoji-flat/fox'
+import frog from '@iconify-icons/fluent-emoji-flat/frog'
 import gameDie from '@iconify-icons/fluent-emoji-flat/game-die'
 import glowingStar from '@iconify-icons/fluent-emoji-flat/glowing-star'
 import handRaised from '@iconify-icons/fluent-emoji-flat/raised-hand'
+import hourglass from '@iconify-icons/fluent-emoji-flat/hourglass-not-done'
 import inputLetters from '@iconify-icons/fluent-emoji-flat/input-latin-uppercase'
+import koala from '@iconify-icons/fluent-emoji-flat/koala'
 import lightBulb from '@iconify-icons/fluent-emoji-flat/light-bulb'
+import lion from '@iconify-icons/fluent-emoji-flat/lion'
 import magnifier from '@iconify-icons/fluent-emoji-flat/magnifying-glass-tilted-left'
+import moneyBag from '@iconify-icons/fluent-emoji-flat/money-bag'
+import monkey from '@iconify-icons/fluent-emoji-flat/monkey-face'
+import mountain from '@iconify-icons/fluent-emoji-flat/snow-capped-mountain'
 import musicalNotes from '@iconify-icons/fluent-emoji-flat/musical-notes'
 import partyPopper from '@iconify-icons/fluent-emoji-flat/party-popper'
 import pauseButton from '@iconify-icons/fluent-emoji-flat/pause-button'
@@ -25,34 +35,60 @@ import star from '@iconify-icons/fluent-emoji-flat/star'
 import stopwatch from '@iconify-icons/fluent-emoji-flat/stopwatch'
 import trophy from '@iconify-icons/fluent-emoji-flat/trophy'
 import wrappedGift from '@iconify-icons/fluent-emoji-flat/wrapped-gift'
+import owl from '@iconify-icons/fluent-emoji-flat/owl'
+import panda from '@iconify-icons/fluent-emoji-flat/panda'
+import penguin from '@iconify-icons/fluent-emoji-flat/penguin'
+import rabbit from '@iconify-icons/fluent-emoji-flat/rabbit-face'
+import shield from '@iconify-icons/fluent-emoji-flat/shield'
+import swapArrows from '@iconify-icons/fluent-emoji-flat/counterclockwise-arrows-button'
+import tiger from '@iconify-icons/fluent-emoji-flat/tiger-face'
+import unicorn from '@iconify-icons/fluent-emoji-flat/unicorn'
 
 // Fluent Emoji Flat (Microsoft, MIT). Static imports keep the bundle to only the icons used.
 const ICONS = {
+  bear,
   bell,
   checkMark,
   christmasTree,
   crossMark,
   crown,
   deer,
+  downArrow,
   fire,
+  fox,
+  frog,
   gameDie,
   glowingStar,
   handRaised,
+  hourglass,
   inputLetters,
+  koala,
   lightBulb,
+  lion,
   magnifier,
+  moneyBag,
+  monkey,
+  mountain,
   musicalNotes,
+  owl,
+  panda,
   partyPopper,
   pauseButton,
+  penguin,
   playButton,
+  rabbit,
   santaClaus,
+  shield,
   shuffle,
   snowflake,
   snowman,
   sparkles,
   star,
   stopwatch,
+  swapArrows,
+  tiger,
   trophy,
+  unicorn,
   wrappedGift,
 }
 

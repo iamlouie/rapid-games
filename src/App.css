@@ -292,6 +292,61 @@ a.game-card:hover {
   color: #dbe7ff;
 }
 
+/* Sample avatars: a round coloured badge around an animal icon. */
+.avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  line-height: 0;
+}
+
+.avatar-picker {
+  margin: 0;
+  padding: 8px 12px 10px;
+  border: 2px solid #c9d6f2;
+  border-radius: 12px;
+}
+
+.avatar-picker legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+.avatar-picker .hint {
+  margin: 6px 0 0;
+}
+
+.avatar-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar-option {
+  min-width: 0;
+  padding: 2px;
+  border: 3px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  line-height: 0;
+}
+
+.avatar-option:hover:not(:disabled) {
+  background: transparent;
+  box-shadow: none;
+  transform: scale(1.08);
+}
+
+.avatar-option.selected {
+  border-color: #5e35b1;
+  box-shadow: 0 0 0 2px #fff;
+}
+
 .snow {
   position: fixed;
   inset: 0;

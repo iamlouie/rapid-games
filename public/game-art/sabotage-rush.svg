@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a237e"/>
+      <stop offset="1" stop-color="#00acc1"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <g fill="#fff" opacity="0.7">
+    <circle cx="60" cy="50" r="3"/><circle cx="170" cy="100" r="2"/><circle cx="330" cy="40" r="3"/><circle cx="440" cy="90" r="2"/><circle cx="560" cy="40" r="3"/>
+  </g>
+  <path d="M0 400 V250 L110 150 L200 240 L300 100 L400 230 L480 160 L600 260 V400Z" fill="#e3f2fd" opacity="0.55"/>
+  <path d="M300 100 L270 140 L290 132 L300 150 L312 130 L332 140Z" fill="#fff" opacity="0.9"/>
+  <g>
+    <rect x="80" y="260" width="56" height="140" rx="8" fill="#ffcc80"/>
+    <rect x="160" y="210" width="56" height="190" rx="8" fill="#a5d6a7"/>
+    <rect x="240" y="150" width="56" height="250" rx="8" fill="#ffe082"/>
+    <rect x="320" y="230" width="56" height="170" rx="8" fill="#b39ddb"/>
+    <rect x="400" y="290" width="56" height="110" rx="8" fill="#f8bbd0"/>
+    <rect x="480" y="320" width="56" height="80" rx="8" fill="#b3e5fc"/>
+  </g>
+  <g fill="#0b1d3a" opacity="0.8" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="22" text-anchor="middle">
+    <text x="108" y="390">3</text><text x="188" y="390">5</text><text x="268" y="390">8</text><text x="348" y="390">4</text><text x="428" y="390">2</text><text x="508" y="390">1</text>
+  </g>
+  <g>
+    <circle cx="268" cy="128" r="20" fill="#ffd54f" stroke="#fff" stroke-width="4"/>
+    <circle cx="261" cy="124" r="3" fill="#0b1d3a"/><circle cx="275" cy="124" r="3" fill="#0b1d3a"/>
+    <path d="M260 134 q8 8 16 0" stroke="#0b1d3a" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <path d="M250 112 L257 98 L264 108 L268 94 L272 108 L279 98 L286 112Z" fill="#ffc107"/>
+  </g>
+  <g stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none">
+    <g transform="translate(188 175)"><path d="M0 -22 V22 M-19 -11 L19 11 M-19 11 L19 -11"/><path d="M-6 -22 L0 -16 L6 -22 M-6 22 L0 16 L6 22"/></g>
+  </g>
+  <g transform="translate(348 200)">
+    <path d="M0 -26 L24 -16 V6 C24 20 10 28 0 32 C-10 28 -24 20 -24 6 V-16Z" fill="#4fc3f7" stroke="#fff" stroke-width="4"/>
+  </g>
+  <g fill="#fff" opacity="0.8">
+    <path d="M520 110 l5 11 11 5 -11 5 -5 11 -5 -11 -11 -5 11 -5z"/>
+    <path d="M60 130 l4 9 9 4 -9 4 -4 9 -4 -9 -9 -4 9 -4z"/>
+  </g>
+</svg>

@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { pickAvatar } from './avatars.js'
 
 // Seconds each clue stays active; the next clue unlocks automatically when it runs out.
 export const ROUND_SECONDS = 30
@@ -10,7 +11,7 @@ const MAX_CLUES = 3
 export const WRONG_PENALTY = 20
 export const FREE_TEXT_ATTEMPTS = 3
 const DEFAULT_TIMING = { roundSeconds: ROUND_SECONDS, maxClues: MAX_CLUES }
-const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER', bingo: 'BINGO', 'survivor-quiz': 'SURVIVOR' }
+const CODE_PREFIXES = { 'christmas-song': 'MUSIC', 'word-scramble': 'WORDS', 'find-number': 'NUMBER', bingo: 'BINGO', 'survivor-quiz': 'SURVIVOR', 'sabotage-rush': 'RUSH' }
 // Points range per clue level. The bands never overlap, so an answer with fewer clues always
 // scores higher than any answer after another clip is unlocked, even though the clock restarts.
 export const CLUE_BANDS = [
@@ -119,7 +120,7 @@ export class SessionStore {
     return code
   }
 
-  joinSession(code, name) {
+  joinSession(code, name, avatar) {
     const sessionId = code.toLowerCase()
     if (!this.sessions.has(sessionId)) return null
     if (!name?.trim() || name.length > 100) return null
@@ -129,13 +130,16 @@ export class SessionStore {
     if (!this.participants.has(sessionId)) {
       this.participants.set(sessionId, new Map())
     }
-    this.participants.get(sessionId).set(playerId, {
+    const members = this.participants.get(sessionId)
+    const chosen = pickAvatar(avatar, [...members.values()].map((p) => p.avatar))
+    members.set(playerId, {
       playerId,
       name: name.trim(),
+      avatar: chosen,
       joinedAt: Date.now(),
     })
     
-    return { sessionId, code, name, playerId }
+    return { sessionId, code, name, playerId, avatar: chosen }
   }
 
   /** Begins (or restarts) the game from round 0 with clean round state. */

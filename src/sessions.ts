@@ -23,11 +23,11 @@ async function readError(res: Response, fallback: string): Promise<Error> {
   return new Error(data.error ?? fallback)
 }
 
-export async function joinSession(code: string, name: string) {
+export async function joinSession(code: string, name: string, avatar?: string) {
   const res = await fetch(`/api/sessions/${code}/join`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name }),
+    body: JSON.stringify(avatar ? { name, avatar } : { name }),
   })
   if (!res.ok) throw await readError(res, 'Failed to join session')
   return res.json()
@@ -35,13 +35,13 @@ export async function joinSession(code: string, name: string) {
 
 export async function getSessionParticipants(
   code: string,
-): Promise<Array<{ playerId: string; name: string; joinedAt: number }>> {
+): Promise<Array<{ playerId: string; name: string; avatar?: string; joinedAt: number }>> {
   const res = await fetch(`/api/sessions/${code}/participants`)
   if (!res.ok) throw new Error('Failed to load participants')
   return res.json()
 }
 
-export type Participant = { playerId: string; name: string; joinedAt: number }
+export type Participant = { playerId: string; name: string; avatar?: string; joinedAt: number }
 
 /** The server sends a ping about every 15 seconds; a silent stream longer than this is treated as dead. */
 const LIVE_TIMEOUT_MS = 40_000
@@ -113,6 +113,23 @@ export interface Standing {
   correct: number
 }
 
+export interface SkylinePlayer {
+  id: string
+  name: string
+  avatar?: string
+  steps: number
+}
+
+export interface SabotageEffect {
+  power: string
+  by: string
+  byId: string
+  target?: string
+  targetId?: string
+  blocked: boolean
+  fizzled: boolean
+}
+
 export interface SessionGameState {
   started: boolean
   startedAt: number | null
@@ -133,6 +150,18 @@ export interface SessionGameState {
   alive?: boolean
   /** Survivor Quiz: the correct option, sent once the round is over. */
   correct?: string
+  /** Sabotage Rush: steps to reach the top, every player with their steps, and my own status effects. */
+  summit?: number
+  players?: SkylinePlayer[]
+  frozen?: boolean
+  squeezed?: boolean
+  shield?: boolean
+  /** The sabotage coming into force this round (or the next one while a round is over). */
+  effect?: SabotageEffect
+  /** Who won the right to play a power-up, while it can still be played. */
+  powerHolder?: string
+  /** Only for that player: the power-ups on offer and who can be targeted. */
+  offer?: { options: string[]; used: boolean; targets: Array<{ id: string; name: string; avatar?: string }> }
   /** A ball is rolling and has not landed yet (Bingo). */
   rolling?: boolean
   currentRound?: number

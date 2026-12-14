@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Avatar } from '../Avatar'
 import { Icon } from '../Icon'
 import { getSessionParticipants, startSessionGame, getSessionGameState, watchSession } from '../sessions'
 import { startPolling } from '../polling'
@@ -18,6 +19,7 @@ interface SessionPlayerState {
 interface Participant {
   playerId: string
   name: string
+  avatar?: string
   joinedAt: number
 }
 
@@ -257,7 +259,7 @@ function SessionView() {
                     gap: '12px',
                   }}
                 >
-                  <Icon name="checkMark" size={20} />
+                  <Avatar id={p.avatar} size={32} />
                   <span>
                     <strong>{p.name}</strong>
                     {p.name === playerState?.name && <span style={{ marginLeft: '8px', fontSize: '0.8rem', color: '#666' }}>(you)</span>}

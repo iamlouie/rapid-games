@@ -5,6 +5,7 @@ import { DIFFICULTY_CONFIG as scrambleLevels } from './word-scramble/api'
 import { DIFFICULTY_CONFIG as findNumberLevels } from './find-number/api'
 import { DIFFICULTY_CONFIG as bingoLevels } from './bingo/api'
 import { DIFFICULTY_CONFIG as survivorLevels } from './survivor-quiz/api'
+import { DIFFICULTY_CONFIG as sabotageLevels } from './sabotage-rush/api'
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 
@@ -66,5 +67,14 @@ export const GAMES: GameDef[] = [
     tags: ['Quiz', 'Multiplayer', 'Easy / Medium / Hard'],
     levels: survivorLevels,
     component: lazy(() => import('./survivor-quiz/SurvivorQuizGame')),
+  },
+  {
+    id: 'sabotage-rush',
+    title: 'Sabotage Rush',
+    description: 'Climb a step for every right answer. The fastest correct player earns a power-up to freeze or sabotage a rival. First to the top wins.',
+    icon: 'snowflake',
+    tags: ['Quiz', 'Multiplayer', 'Easy / Medium / Hard'],
+    levels: sabotageLevels,
+    component: lazy(() => import('./sabotage-rush/SabotageRushGame')),
   },
 ]

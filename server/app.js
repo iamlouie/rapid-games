@@ -14,6 +14,7 @@ import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
 import { BingoStore } from './bingo.js'
 import { LEVELS as SURVIVOR_LEVELS, MAX_STRIKES as SURVIVOR_MAX_STRIKES, MIN_PLAYERS as SURVIVOR_MIN_PLAYERS, SurvivorStore } from './survivor.js'
+import { LEVELS as SABOTAGE_LEVELS, MIN_PLAYERS as SABOTAGE_MIN_PLAYERS, SUMMIT as SABOTAGE_SUMMIT, SabotageStore } from './sabotage.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -28,12 +29,13 @@ function parseRound(req) {
   return Number.isInteger(n) && n >= 0 && n < 50 ? n : -1
 }
 
-export function createApp({ resolvePreview = defaultResolver } = {}) {
+export function createApp({ resolvePreview = defaultResolver, random = Math.random } = {}) {
   const store = new GameStore(resolvePreview)
   const scrambleStore = new ScrambleStore()
   const findNumberStore = new FindNumberStore()
   const bingoStore = new BingoStore()
   const survivorStore = new SurvivorStore()
+  const sabotageStore = new SabotageStore({ random })
   const scoresStore = new ScoresStore()
   const sessionStore = new SessionStore()
   const app = express()
@@ -107,8 +109,73 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       }),
       timing: (difficulty) => ({ roundSeconds: SURVIVOR_LEVELS[difficulty].seconds, maxClues: 1 }),
     },
+    'sabotage-rush': {
+      minPlayers: SABOTAGE_MIN_PLAYERS,
+      create: (difficulty, { playerIds }) => sabotageStore.createShared(difficulty, playerIds),
+      answer: (id, round) => sabotageStore.answer(id, round),
+      size: (id) => sabotageStore.size(id),
+      isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
+      isCorrect: (id, round, guess, { playerId }) => sabotageStore.isCorrect(id, round, guess, playerId),
+      // Frozen players and players whose half time has run out cannot answer, and nobody can once the round is settled.
+      canGuess: (id, playerId, round, { elapsedMs }) => sabotageStore.canGuess(id, playerId, round, elapsedMs),
+      // Frozen players are not waited for, so a round still ends as soon as everyone able to answer has.
+      activeFn: (id, sessionId) => (playerId) => sabotageStore.canPlay(id, playerId, sessionStore.getGameState(sessionId).currentRound),
+      settle: (id, round, correctIds) => sabotageStore.settle(id, round, correctIds),
+      isDecided: (id) => sabotageStore.isDecided(id),
+      alwaysLive: true,
+      live: (id, round, over, { sessionId, playerId }) => {
+        const members = sessionStore.getParticipants(sessionId)
+        const pub = (pid) => sessionStore.publicId(sessionId, pid)
+        const nameOf = (pid) => sessionStore.getParticipant(sessionId, pid)?.name
+        const offerAt = powerUpRound(sessionId)
+        const offer = offerAt === null ? undefined : sabotageStore.offerFor(id, offerAt)
+        // The incoming sabotage is shown once a round is over; during the next round it is the one in force.
+        const played = sabotageStore.effectFor(id, over ? round + 1 : round)
+        // A shield is a secret until someone's sabotage runs into it.
+        const effect =
+          played && (played.power !== 'shield' || played.by === playerId)
+            ? {
+                power: played.power,
+                by: nameOf(played.by),
+                byId: pub(played.by),
+                target: played.target ? nameOf(played.target) : undefined,
+                targetId: played.target ? pub(played.target) : undefined,
+                blocked: played.blocked,
+                fizzled: played.fizzled,
+              }
+            : undefined
+        return {
+          summit: SABOTAGE_SUMMIT,
+          players: members.map((p) => ({ id: pub(p.playerId), name: p.name, avatar: p.avatar, steps: sabotageStore.stepsOf(id, p.playerId) })),
+          frozen: playerId ? !sabotageStore.canPlay(id, playerId, round) : undefined,
+          squeezed: playerId ? sabotageStore.isSqueezed(id, playerId, round) : undefined,
+          shield: playerId ? sabotageStore.isShielded(id, playerId) : undefined,
+          effect,
+          powerHolder: offer && !offer.used ? nameOf(offer.holder) : undefined,
+          // Only the round winner sees their options and the players they may target.
+          offer:
+            playerId && offer?.holder === playerId
+              ? {
+                  options: offer.options,
+                  used: offer.used,
+                  targets: members.filter((p) => p.playerId !== playerId).map((p) => ({ id: pub(p.playerId), name: p.name, avatar: p.avatar })),
+                }
+              : undefined,
+          correct: over ? sabotageStore.answer(id, round) : undefined,
+        }
+      },
+      timing: (difficulty) => ({ roundSeconds: SABOTAGE_LEVELS[difficulty].seconds, maxClues: 1 }),
+    },
   }
   const GAME_IDS = Object.keys(sessionGames)
+
+  /** The round whose power-up can be played now: the one that just ended, until the next round starts. */
+  const powerUpRound = (sessionId) => {
+    const state = sessionStore.getGameState(sessionId)
+    if (!state.started || state.finished || state.sessionEnded) return null
+    if (sessionStore.isRoundOver(sessionId)) return state.currentRound
+    return state.roundStartedAt === null && state.currentRound > 0 ? state.currentRound - 1 : null
+  }
 
   // Behind a reverse proxy every request would otherwise share the proxy's IP and one rate-limit bucket.
   const proxyHops = Number(process.env.TRUST_PROXY) || (process.env.RAILWAY_ENVIRONMENT ? 1 : 0)
@@ -179,7 +246,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
   const buildParticipants = (sessionId) =>
     sessionStore
       .getParticipants(sessionId)
-      .map((p) => ({ playerId: sessionStore.publicId(sessionId, p.playerId), name: p.name, joinedAt: p.joinedAt }))
+      .map((p) => ({ playerId: sessionStore.publicId(sessionId, p.playerId), name: p.name, avatar: p.avatar, joinedAt: p.joinedAt }))
 
   const live = new LiveHub({ buildState, buildParticipants })
 
@@ -265,13 +332,13 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
 
   app.post('/api/sessions/:code/join', express.json({ limit: '1kb' }), limiter(60_000, 120), (req, res, next) => {
     try {
-      const { name } = req.body ?? {}
+      const { name, avatar } = req.body ?? {}
       if (typeof name !== 'string' || !name.trim() || name.length > 100) {
         return res.status(400).json({ error: 'Invalid name' })
       }
       // The client treats this name as the host role, so players may not take it.
       if (name.trim().toLowerCase() === 'game master') return res.status(400).json({ error: 'Name is reserved' })
-      const result = sessionStore.joinSession(req.params.code, name)
+      const result = sessionStore.joinSession(req.params.code, name, typeof avatar === 'string' ? avatar : undefined)
       if (!result) return res.status(404).json({ error: 'Session not found' })
       const session = sessionStore.getSession(result.sessionId)
       res.status(200).json({ ...result, gameId: session.gameId, difficulty: session.difficulty })
@@ -321,7 +388,7 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       }
       // One shared game keeps every player's rounds and answers identical.
       const game = await adapter.create(difficulty, { playerIds })
-      sessionStore.setGame(sessionId, game, adapter.timing?.(difficulty), adapter.activeFn?.(game.gameId))
+      sessionStore.setGame(sessionId, game, adapter.timing?.(difficulty), adapter.activeFn?.(game.gameId, sessionId))
       sessionStore.startGame(sessionId)
       res.json({ started: true })
     } catch (e) {
@@ -370,8 +437,9 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const player = typeof playerId === 'string' ? sessionStore.getParticipant(sessionId, playerId) : null
       if (!player) return res.status(403).json({ error: 'Not a participant' })
       if (!session.gameInstanceId) return res.status(409).json({ error: 'Game has not started' })
-      const { currentRound } = sessionStore.getGameState(sessionId)
-      const barred = adapter.canGuess?.(session.gameInstanceId, playerId, currentRound)
+      const { currentRound, roundStartedAt } = sessionStore.getGameState(sessionId)
+      const elapsedMs = roundStartedAt === null ? 0 : Date.now() - roundStartedAt
+      const barred = adapter.canGuess?.(session.gameInstanceId, playerId, currentRound, { elapsedMs })
       if (barred) return res.status(409).json({ error: barred })
 
       const blocked = sessionStore.canGuess(sessionId, playerId)
@@ -391,6 +459,30 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
           ? { correct: true, title: adapter.answer(session.gameInstanceId, currentRound), points: roundPoints }
           : { correct: false, penalty: -points, attemptsLeft },
       )
+    } catch (e) {
+      next(e)
+    }
+  })
+
+  // The player who answered first correctly plays one of the power-ups they were offered, until the next round starts.
+  app.post('/api/sessions/:code/sabotage', express.json({ limit: '1kb' }), limiter(60_000, 30), (req, res, next) => {
+    try {
+      const { playerId, power, target } = req.body ?? {}
+      const sessionId = req.params.code.toLowerCase()
+      const session = sessionStore.getSession(sessionId)
+      if (!session) return res.status(404).json({ error: 'Session not found' })
+      if (session.gameId !== 'sabotage-rush' || !session.gameInstanceId) return res.status(409).json({ error: 'No power-ups in this game' })
+      if (typeof power !== 'string' || (target !== undefined && typeof target !== 'string')) return res.status(400).json({ error: 'Invalid power-up' })
+      // Identity comes from the server-side participant record, never from a client-supplied name.
+      const player = typeof playerId === 'string' ? sessionStore.getParticipant(sessionId, playerId) : null
+      if (!player) return res.status(403).json({ error: 'Not a participant' })
+      const round = powerUpRound(sessionId)
+      if (round === null) return res.status(409).json({ error: 'Power-ups can only be played between rounds' })
+      if (round === sessionStore.getGameState(sessionId).currentRound) settleRound(sessionId)
+      const targetMember = target === undefined ? undefined : sessionStore.getParticipants(sessionId).find((p) => sessionStore.publicId(sessionId, p.playerId) === target)
+      if (target !== undefined && !targetMember) return res.status(400).json({ error: 'Unknown player' })
+      sabotageStore.use(session.gameInstanceId, { round, playerId, power, targetId: targetMember?.playerId })
+      res.json({ ok: true })
     } catch (e) {
       next(e)
     }
