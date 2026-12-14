@@ -123,9 +123,13 @@ export interface SessionGameState {
   called?: number[]
   /** Whether Bingo balls are being drawn continuously. */
   auto?: boolean
-  /** Survivor Quiz: public ids of the players still in, who is out and in which round, and whether I am still in. */
+  /** Survivor Quiz: public ids of the players still in, who is out and in which round, strikes so far, and whether I am still in. */
   survivors?: string[]
   out?: Record<string, number>
+  strikes?: Record<string, number>
+  maxStrikes?: number
+  /** Survivor Quiz: public ids of players who took a strike this round, sent once it is over. */
+  struck?: string[]
   alive?: boolean
   /** Survivor Quiz: the correct option, sent once the round is over. */
   correct?: string

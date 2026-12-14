@@ -13,7 +13,7 @@ import { LiveHub } from './live.js'
 import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
 import { BingoStore } from './bingo.js'
-import { LEVELS as SURVIVOR_LEVELS, MIN_PLAYERS as SURVIVOR_MIN_PLAYERS, SurvivorStore } from './survivor.js'
+import { LEVELS as SURVIVOR_LEVELS, MAX_STRIKES as SURVIVOR_MAX_STRIKES, MIN_PLAYERS as SURVIVOR_MIN_PLAYERS, SurvivorStore } from './survivor.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -86,8 +86,11 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       size: (id) => survivorStore.size(id),
       isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
       isCorrect: (id, round, guess) => survivorStore.isCorrect(id, round, guess),
-      // Players who are out, and anyone who joined late, can only watch.
-      canGuess: (id, playerId) => (survivorStore.isActive(id, playerId) ? null : 'You are out of this game'),
+      // Players who are out, and anyone who joined late, can only watch; so does everyone once the round is settled.
+      canGuess: (id, playerId, round) => {
+        if (!survivorStore.isActive(id, playerId)) return 'You are out of this game'
+        return survivorStore.isSettled(id, round) ? 'Round is over' : null
+      },
       activeFn: (id) => (playerId) => survivorStore.isActive(id, playerId),
       settle: (id, round, correctIds) => survivorStore.settle(id, round, correctIds),
       isDecided: (id) => survivorStore.remaining(id) <= 1,
@@ -96,6 +99,9 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       live: (id, round, over, { sessionId, playerId }) => ({
         survivors: survivorStore.survivors(id).map((pid) => sessionStore.publicId(sessionId, pid)),
         out: Object.fromEntries(survivorStore.eliminations(id).map(([pid, r]) => [sessionStore.publicId(sessionId, pid), r])),
+        strikes: Object.fromEntries(survivorStore.strikes(id).map(([pid, n]) => [sessionStore.publicId(sessionId, pid), n])),
+        maxStrikes: SURVIVOR_MAX_STRIKES,
+        struck: over ? survivorStore.struckIn(id, round).map((pid) => sessionStore.publicId(sessionId, pid)) : undefined,
         alive: playerId ? survivorStore.isActive(id, playerId) : undefined,
         correct: over ? survivorStore.answer(id, round) : undefined,
       }),
@@ -364,13 +370,13 @@ export function createApp({ resolvePreview = defaultResolver } = {}) {
       const player = typeof playerId === 'string' ? sessionStore.getParticipant(sessionId, playerId) : null
       if (!player) return res.status(403).json({ error: 'Not a participant' })
       if (!session.gameInstanceId) return res.status(409).json({ error: 'Game has not started' })
-      const barred = adapter.canGuess?.(session.gameInstanceId, playerId)
+      const { currentRound } = sessionStore.getGameState(sessionId)
+      const barred = adapter.canGuess?.(session.gameInstanceId, playerId, currentRound)
       if (barred) return res.status(409).json({ error: barred })
 
       const blocked = sessionStore.canGuess(sessionId, playerId)
       if (blocked) return res.status(409).json({ error: blocked })
 
-      const { currentRound } = sessionStore.getGameState(sessionId)
       const correct = adapter.isCorrect(session.gameInstanceId, currentRound, guess, { playerId })
       // The first correct claim stops the drawing; whoever claims within a short window shares the win.
       if (correct && adapter.stopDrawing) {

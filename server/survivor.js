@@ -4,6 +4,7 @@ import { QUESTIONS } from './survivor-catalog.js'
 
 export const MAX_QUESTIONS = 15
 export const MIN_PLAYERS = 2
+export const MAX_STRIKES = 3
 export const LEVELS = {
   easy: { seconds: 20 },
   medium: { seconds: 15 },
@@ -29,9 +30,9 @@ export class SurvivorStore {
     this.sweep()
     if (this.games.size >= MAX_GAMES) throw httpError(503, 'Server busy')
     const picked = shuffle(QUESTIONS[difficulty]).slice(0, MAX_QUESTIONS)
-    const rounds = picked.map((q) => ({ ...q, options: shuffle(q.options), settled: false }))
+    const rounds = picked.map((q) => ({ ...q, options: shuffle(q.options), settled: false, struck: new Set() }))
     const id = randomUUID()
-    this.games.set(id, { difficulty, rounds, active: new Set(playerIds), out: new Map(), expires: Date.now() + GAME_TTL_MS })
+    this.games.set(id, { difficulty, rounds, active: new Set(playerIds), out: new Map(), strikes: new Map(), expires: Date.now() + GAME_TTL_MS })
     return {
       gameId: id,
       difficulty,
@@ -70,8 +71,8 @@ export class SurvivorStore {
   }
 
   /**
-   * Closes a finished round: active players who did not answer correctly are out, unless that would be everyone left,
-   * in which case nobody is. Safe to call more than once for the same round.
+   * Closes a finished round: active players who did not answer correctly get a strike and are out on their third,
+   * unless everyone left missed, in which case nobody is penalised. Safe to call more than once for the same round.
    */
   settle(id, index, correctIds) {
     const game = this.get(id)
@@ -81,9 +82,28 @@ export class SurvivorStore {
     const missed = [...game.active].filter((p) => !correctIds.has(p))
     if (missed.length === game.active.size) return
     for (const p of missed) {
-      game.active.delete(p)
-      game.out.set(p, index)
+      const strikes = (game.strikes.get(p) ?? 0) + 1
+      game.strikes.set(p, strikes)
+      round.struck.add(p)
+      if (strikes >= MAX_STRIKES) {
+        game.active.delete(p)
+        game.out.set(p, index)
+      }
     }
+  }
+
+  isSettled(id, index) {
+    return this.round(id, index).settled
+  }
+
+  /** Players who took a strike in the given round. */
+  struckIn(id, index) {
+    return [...this.round(id, index).struck]
+  }
+
+  /** Strikes so far for every player who has any; the app turns the ids into public ones. */
+  strikes(id) {
+    return [...this.get(id).strikes]
   }
 
   remaining(id) {

@@ -59,6 +59,9 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
   const out = session?.out ?? {}
   const standings = session?.standings
   const myOutRound = me ? out[me.id] : undefined
+  const maxStrikes = session?.maxStrikes ?? 3
+  const myStrikes = me ? (session?.strikes?.[me.id] ?? 0) : 0
+  const struckNow = !!me && !!session?.struck?.includes(me.id)
   const locked = picked !== null || !!me?.answered
   // A player who was already out before this round, or joined after the game began, can only watch.
   const watching = !isGameMaster && (myOutRound !== undefined ? myOutRound < index : alive === false)
@@ -99,15 +102,17 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
   }
 
   const outNow = (standings ?? []).filter((s) => out[s.id] === index).map((s) => s.name)
+  const struckNames = (standings ?? []).filter((s) => session?.struck?.includes(s.id) && out[s.id] !== index).map((s) => s.name)
 
   let message = error
   if (!message) {
     if (watching) {
       message = myOutRound !== undefined ? `You went out in round ${myOutRound + 1}. Keep watching!` : 'You joined after the game began, so you are watching.'
     } else if (roundOver && !isGameMaster) {
-      if (myOutRound === index) message = 'Wrong answer. You are out!'
+      if (myOutRound === index) message = `Strike ${maxStrikes}! You are out!`
+      else if (struckNow) message = `Wrong answer. Strike ${myStrikes} of ${maxStrikes}.`
       else if (me?.roundCorrect) message = 'Correct! You survive to the next round.'
-      else message = 'Everyone missed, so nobody is out this round.'
+      else message = 'Everyone missed, so nobody gets a strike this round.'
     } else if (locked) {
       message = 'Answer locked in. Waiting for the reveal…'
     }
@@ -128,6 +133,11 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
         <span className="pill">
           <Icon name="fire" size={20} /> {survivors.length} left
         </span>
+        {!isGameMaster && !watching && (
+          <span className="pill" aria-label={`${myStrikes} of ${maxStrikes} strikes`}>
+            ❌ {myStrikes}/{maxStrikes}
+          </span>
+        )}
         {!isGameMaster && (
           <span className="pill score">
             <Icon name="glowingStar" size={20} /> {me?.total ?? 0}
@@ -180,6 +190,11 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
       {roundOver && correct && (
         <div role="status" className="survivor-reveal">
           The answer was <strong>{correct}</strong>
+          {struckNames.length > 0 && (
+            <p style={{ margin: '8px 0 0' }}>
+              Strike: <strong>{struckNames.join(', ')}</strong>
+            </p>
+          )}
           {outNow.length > 0 && (
             <p style={{ margin: '8px 0 0' }}>
               Out this round: <strong>{outNow.join(', ')}</strong>
@@ -230,7 +245,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
   )
 }
 
-/** Multiplayer Survivor Quiz: a wrong answer knocks a player out, and the last one standing wins. */
+/** Multiplayer Survivor Quiz: three wrong answers knock a player out, and the last one standing wins. */
 function SurvivorQuizSession({ sessionState }: { sessionState: SessionState }) {
   const isGameMaster = sessionState.name === 'Game Master'
   const live = useLiveSession(sessionState, isGameMaster)
@@ -273,10 +288,12 @@ function SurvivorQuizSession({ sessionState }: { sessionState: SessionState }) {
 
   const survivors = new Set(state?.survivors ?? [])
   const out = state?.out ?? {}
-  // Survivors first, then whoever lasted longest; points break ties.
+  const strikes = state?.strikes ?? {}
+  // Survivors first (fewest strikes), then whoever lasted longest; points break ties.
   const ranking = [...(state?.standings ?? [])].sort(
     (a, b) =>
       Number(survivors.has(b.id)) - Number(survivors.has(a.id)) ||
+      (survivors.has(a.id) ? (strikes[a.id] ?? 0) - (strikes[b.id] ?? 0) : 0) ||
       (out[b.id] ?? -1) - (out[a.id] ?? -1) ||
       b.total - a.total ||
       a.name.localeCompare(b.name),
@@ -292,7 +309,7 @@ function SurvivorQuizSession({ sessionState }: { sessionState: SessionState }) {
         <h1>
           <Icon name="fire" size={44} /> Survivor Quiz
         </h1>
-        <p className="tagline">Get it wrong and you are out</p>
+        <p className="tagline">Three wrong answers and you are out</p>
       </header>
 
       {!game && (

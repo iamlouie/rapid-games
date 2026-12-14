@@ -171,38 +171,39 @@ svg {
 }
 
 /* One column on phones; extra columns appear as the screen gets wider. */
+/* Every card gets the same height, with the call to action on the bottom line, at any zoom level. */
 .game-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  grid-auto-rows: 1fr;
   gap: 16px;
 }
 
-/* Cards in the same row share one height, with the call to action on the bottom line, at any zoom level. */
 .game-list > li {
   display: flex;
 }
 
 .game-list > li > .game-card {
   flex: 1 1 auto;
-  align-content: space-between;
 }
 
 .game-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 16px;
   background: linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
   color: #1b1b1b;
   text-decoration: none;
   border-radius: 20px;
   padding: 20px 24px;
-  border: 4px solid #b3202e;
+  border: 4px solid #ffffff;
   box-shadow:
-    0 0 0 4px #1a7f37,
+    0 0 0 4px #5e35b1,
     0 10px 24px rgba(0, 0, 0, 0.45);
   transition: transform 0.15s;
 }
@@ -211,36 +212,29 @@ a.game-card:hover {
   transform: translateY(-3px) scale(1.01);
 }
 
-.game-card-icon {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 4.5rem;
-  height: 4.5rem;
+/* Each game's artwork sits behind the text; the white wash keeps the text readable. */
+.game-card.has-art {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.6) 100%),
+    var(--card-art) center / cover no-repeat,
+    #ffffff;
+}
+
+.game-card.has-art .game-description {
+  color: #1f1f1f;
 }
 
 .game-card-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  flex: 1 1 16rem;
   min-width: 0;
 }
 
 @media (max-width: 520px) {
   .game-card {
-    flex-wrap: wrap;
     gap: 12px;
     padding: 16px;
-  }
-  .game-card-icon {
-    width: 3rem;
-    height: 3rem;
-  }
-  .game-card-cta {
-    width: 100%;
-    justify-content: flex-end;
   }
 }
 
@@ -263,7 +257,7 @@ a.game-card:hover {
   gap: 6px;
   font-weight: 800;
   flex-shrink: 0;
-  margin-left: auto;
+  align-self: flex-end;
 }
 
 .tags {
@@ -282,6 +276,7 @@ a.game-card:hover {
 }
 
 .game-card.soon {
+  justify-content: center;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
   border: 3px dashed #9db8f0;
@@ -361,9 +356,9 @@ h2 {
   color: #1b1b1b;
   border-radius: 20px;
   padding: clamp(14px, 4vw, 28px);
-  border: 4px solid #b3202e;
+  border: 4px solid #ffffff;
   box-shadow:
-    0 0 0 4px #1a7f37,
+    0 0 0 4px #5e35b1,
     0 14px 30px rgba(0, 0, 0, 0.5);
   position: relative;
   animation: pop-in 0.35s ease-out;
@@ -375,7 +370,7 @@ h2 {
     border-width: 3px;
     border-radius: 16px;
     box-shadow:
-      0 0 0 3px #1a7f37,
+      0 0 0 3px #5e35b1,
       0 10px 20px rgba(0, 0, 0, 0.45);
   }
 }

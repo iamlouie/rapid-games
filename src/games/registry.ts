@@ -61,7 +61,7 @@ export const GAMES: GameDef[] = [
   {
     id: 'survivor-quiz',
     title: 'Survivor Quiz',
-    description: 'Answer before time runs out. A wrong answer knocks you out, and the last player standing wins.',
+    description: 'Answer before time runs out. Three wrong answers knock you out, and the last player standing wins.',
     icon: 'fire',
     tags: ['Quiz', 'Multiplayer', 'Easy / Medium / Hard'],
     levels: survivorLevels,

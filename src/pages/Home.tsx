@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react'
 import { Link } from 'react-router-dom'
 import { GAMES } from '../games/registry'
 import { Icon } from '../Icon'
@@ -35,10 +36,11 @@ function Home() {
         <ul className="game-list" aria-label="Games">
           {GAMES.map((g) => (
             <li key={g.id}>
-              <Link to={`/create-session?game=${encodeURIComponent(g.id)}`} className="game-card">
-                <span className="game-card-icon">
-                  <Icon name={g.icon} size={56} />
-                </span>
+              <Link
+                to={`/create-session?game=${encodeURIComponent(g.id)}`}
+                className="game-card has-art"
+                style={{ '--card-art': `url(${import.meta.env.BASE_URL}game-art/${g.id}.svg)` } as CSSProperties}
+              >
                 <span className="game-card-body">
                   <strong>{g.title}</strong>
                   <span className="game-description">{g.description}</span>
@@ -57,9 +59,6 @@ function Home() {
             </li>
           ))}
           <li className="game-card soon" aria-label="More games coming soon">
-            <span className="game-card-icon">
-              <Icon name="sparkles" size={56} />
-            </span>
             <span className="game-card-body">
               <strong>More games coming soon</strong>
               <span className="game-description">New games will appear here.</span>

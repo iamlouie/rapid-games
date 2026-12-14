@@ -1,7 +1,7 @@
 import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp } from './app.js'
-import { LEVELS, MAX_QUESTIONS, MIN_PLAYERS } from './survivor.js'
+import { LEVELS, MAX_QUESTIONS, MAX_STRIKES, MIN_PLAYERS } from './survivor.js'
 import { QUESTIONS } from './survivor-catalog.js'
 
 const app = () => createApp({ resolvePreview: async () => 'https://audio-ssl.itunes.apple.com/x.m4a' })
@@ -92,7 +92,7 @@ describe('survivor quiz sessions', () => {
     expect(mid.standings).toBeUndefined()
   })
 
-  it('knocks out a wrong answer, keeps a correct one, and shows the answer once everyone still in has answered', async () => {
+  it('gives a wrong answer a strike, keeps a correct one, and shows the answer once everyone still in has answered', async () => {
     const { state, startRound, players, options, answer } = await setup(['Ann', 'Bob'])
     const [ann, bob] = players
     await startRound()
@@ -102,48 +102,53 @@ describe('survivor quiz sessions', () => {
 
     const annView = await state(ann)
     const bobView = await state(bob)
-    expect(annView).toMatchObject({ roundOver: true, correct: right, alive: true })
-    expect(annView.survivors).toEqual([annView.me.id])
-    expect(bobView).toMatchObject({ alive: false })
-    expect(bobView.out).toEqual({ [bobView.me.id]: 0 })
+    expect(annView).toMatchObject({ roundOver: true, correct: right, alive: true, maxStrikes: MAX_STRIKES })
+    expect(annView.survivors).toHaveLength(2)
+    expect(bobView).toMatchObject({ alive: true, out: {}, struck: [bobView.me.id] })
+    expect(bobView.strikes).toEqual({ [bobView.me.id]: 1 })
     expect(JSON.stringify(annView)).not.toContain(ann.playerId)
   })
 
-  it('stops an eliminated player from answering again, and ends the game when one player is left', async () => {
-    const { state, startRound, players, options, answer, next } = await setup(['Ann', 'Bob', 'Cy'])
-    const [ann, bob, cy] = players
-    await startRound()
-    const { right, wrong } = await options()
-    await answer(ann, right)
-    await answer(bob, wrong)
-    await answer(cy, wrong)
-    expect((await state()).survivors).toHaveLength(1)
+  it('knocks a player out on the third wrong answer and ends the game when one player is left', async () => {
+    const { state, startRound, players, options, answer, next } = await setup(['Ann', 'Bob'])
+    const [ann, bob] = players
+    for (let round = 0; round < MAX_STRIKES; round++) {
+      if (round > 0) await next()
+      await startRound()
+      const { right, wrong } = await options()
+      await answer(ann, right)
+      await answer(bob, wrong)
+      const view = await state(bob)
+      expect(view.strikes[view.me.id]).toBe(round + 1)
+      expect(view.alive).toBe(round + 1 < MAX_STRIKES)
+    }
+    const over = await state(bob)
+    expect(over.out).toEqual({ [over.me.id]: MAX_STRIKES - 1 })
+    expect(over.survivors).toHaveLength(1)
 
     const advanced = await next()
     expect(advanced.body.finished).toBe(true)
-    const done = await state(ann)
-    expect(done).toMatchObject({ finished: true, alive: true })
-    expect(done.standings).toHaveLength(3)
+    expect(await state(ann)).toMatchObject({ finished: true, alive: true })
 
-    const late = await answer(bob, right)
+    const late = await answer(bob, 'anything')
     expect(late.status).toBe(409)
     expect(late.body.error).toMatch(/out/)
   })
 
-  it('keeps everyone in when everybody misses', async () => {
+  it('gives no strikes when everybody misses', async () => {
     const { state, startRound, players, options, answer, next } = await setup(['Ann', 'Bob'])
     await startRound()
     const { wrong } = await options()
     for (const p of players) await answer(p, wrong)
     const view = await state(players[0])
-    expect(view).toMatchObject({ roundOver: true, out: {}, alive: true })
+    expect(view).toMatchObject({ roundOver: true, out: {}, strikes: {}, struck: [], alive: true })
     expect(view.survivors).toHaveLength(2)
 
     const advanced = await next()
     expect(advanced.body).toMatchObject({ currentRound: 1, finished: false })
   })
 
-  it('eliminates players who do not answer before time runs out', async () => {
+  it('gives a strike to players who do not answer before time runs out', async () => {
     const { state, startRound, players, options, answer } = await setup(['Ann', 'Bob'])
     const [ann, bob] = players
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -155,9 +160,9 @@ describe('survivor quiz sessions', () => {
 
     vi.setSystemTime(t0 + LEVELS.easy.seconds * 1000 + 1)
     const over = await state(bob)
-    expect(over).toMatchObject({ roundOver: true, alive: false })
-    expect(Object.values(over.out)).toEqual([0])
-    expect(over.survivors).toHaveLength(1)
+    expect(over).toMatchObject({ roundOver: true, alive: true, out: {} })
+    expect(over.strikes).toEqual({ [over.me.id]: 1 })
+    expect(over.survivors).toHaveLength(2)
     // The timed-out player cannot answer after the round has ended.
     expect((await answer(bob, right)).status).toBe(409)
   })
@@ -190,13 +195,14 @@ describe('survivor quiz sessions', () => {
     }
   })
 
-  it('lets the Game Master end a round early, eliminating those who have not answered', async () => {
+  it('lets the Game Master end a round early, giving a strike to those who have not answered', async () => {
     const { state, startRound, players, options, answer, reveal } = await setup(['Ann', 'Bob'])
     await startRound()
     const { right } = await options()
     await answer(players[0], right)
     await reveal()
     const view = await state(players[1])
-    expect(view).toMatchObject({ roundOver: true, alive: false, correct: right })
+    expect(view).toMatchObject({ roundOver: true, alive: true, correct: right, struck: [view.me.id] })
+    expect(view.strikes).toEqual({ [view.me.id]: 1 })
   })
 })

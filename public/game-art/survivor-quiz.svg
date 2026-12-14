@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a148c"/>
+      <stop offset="1" stop-color="#e65100"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#ff6f00"/>
+      <stop offset="1" stop-color="#ffd54f"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="400" fill="url(#bg)"/>
+  <g fill="#fff" opacity="0.55">
+    <circle cx="50" cy="50" r="3"/><circle cx="150" cy="90" r="2"/><circle cx="520" cy="60" r="3"/><circle cx="440" cy="30" r="2"/><circle cx="250" cy="35" r="2"/>
+  </g>
+  <path d="M0 380 L90 300 L170 350 L260 280 L350 350 L440 290 L520 340 L600 300 V400 H0Z" fill="#3e1f0f" opacity="0.65"/>
+  <g transform="translate(300 330)">
+    <path d="M0 0 C-85 -10 -105 -85 -55 -135 C-60 -90 -30 -85 -25 -120 C-15 -190 30 -210 20 -270 C95 -215 120 -125 95 -70 C85 -30 50 -5 0 0Z" fill="url(#flame)"/>
+    <path d="M0 0 C-40 -5 -55 -45 -25 -75 C-25 -50 -5 -50 0 -72 C5 -110 25 -120 25 -150 C60 -115 70 -60 50 -35 C40 -12 20 -2 0 0Z" fill="#ffe082"/>
+    <path d="M0 0 C-18 -2 -25 -22 -10 -38 C-5 -25 5 -28 8 -42 C25 -25 25 -8 12 -2Z" fill="#fff8e1"/>
+  </g>
+  <g stroke="#fff" stroke-width="12" stroke-linecap="round" opacity="0.9">
+    <g transform="translate(90 90)"><path d="M-22 -22 L22 22 M22 -22 L-22 22" stroke="#ff5252"/></g>
+    <g transform="translate(150 150)"><path d="M-22 -22 L22 22 M22 -22 L-22 22" stroke="#ff5252"/></g>
+    <g transform="translate(90 210)"><path d="M-22 -22 L22 22 M22 -22 L-22 22" stroke="#ff5252"/></g>
+  </g>
+  <g font-family="Arial Black, Arial, sans-serif" font-weight="900" fill="#fff" opacity="0.9" text-anchor="middle">
+    <text x="500" y="130" font-size="90">?</text>
+    <text x="430" y="220" font-size="50" opacity="0.7">?</text>
+    <text x="545" y="250" font-size="40" opacity="0.7">?</text>
+  </g>
+  <g transform="translate(485 330)">
+    <path d="M-30 0 H30 L22 -34 L12 -22 L0 -44 L-12 -22 L-22 -34Z" fill="#ffd54f" stroke="#b7791f" stroke-width="3"/>
+  </g>
+</svg>
