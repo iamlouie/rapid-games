@@ -63,6 +63,7 @@ function Home() {
             <span className="game-card-body">
               <strong>More games coming soon</strong>
               <span className="game-description">New games will appear here.</span>
+              <span className="game-description">Game Dev: Sensie Louie</span>
             </span>
           </li>
         </ul>
