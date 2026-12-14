@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Avatar } from '../../Avatar'
 import { Icon } from '../../Icon'
 import type { SabotageEffect, SkylinePlayer } from '../../sessions'
@@ -49,7 +50,8 @@ export function PowerUpFx({ ready, gameId, effect, players }: PowerUpFxProps) {
     .filter(Boolean)
     .join(' ')
 
-  return (
+  // Drawn on the page itself: inside the game layout it would be pushed into the flow and scroll away with the content.
+  return createPortal(
     <div className={classes} key={key} aria-hidden="true">
       <div className="fx-stage">
         <div className="fx-actor fx-by">
@@ -88,6 +90,7 @@ export function PowerUpFx({ ready, gameId, effect, players }: PowerUpFxProps) {
         )}
       </div>
       <p className="fx-caption">{text}</p>
-    </div>
+    </div>,
+    document.body,
   )
 }

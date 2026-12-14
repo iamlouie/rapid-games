@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../../Avatar'
 import { Icon, type IconName } from '../../Icon'
@@ -8,6 +9,7 @@ import { DIFFICULTY_CONFIG, CHAOS_TEXT, POWER_UPS, isPowerUp, playPowerUp, type 
 import { describeEffect } from './effects'
 import { PowerUpFx } from './PowerUpFx'
 import { RuleChips } from './RuleChips'
+import { useSmallScreen } from './useSmallScreen'
 import { Skyline } from './Skyline'
 import { QuestionPrompt } from './QuestionPrompt'
 
@@ -42,15 +44,18 @@ interface PowerUpPanelProps {
   expiresAt?: number
   /** Server clock minus local clock, so the countdown matches the server. */
   offset: number
+  /** On a small screen the panel is a bottom sheet that stays in view, and can be tucked away to see the board. */
+  sheet?: boolean
   onPlayed: () => void
 }
 
 /** The round winner picks one of their power-ups and, if it needs one, a target. */
-function PowerUpPanel({ code, playerId, options, targets, expiresAt, offset, onPlayed }: PowerUpPanelProps) {
+function PowerUpPanel({ code, playerId, options, targets, expiresAt, offset, sheet, onPlayed }: PowerUpPanelProps) {
   const [power, setPower] = useState<PowerUp | null>(null)
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [collapsed, setCollapsed] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const def = power ? POWER_UPS[power] : null
   const secondsLeft = expiresAt === undefined ? null : Math.max(0, Math.ceil((expiresAt - (now + offset)) / 1000))
@@ -77,8 +82,15 @@ function PowerUpPanel({ code, playerId, options, targets, expiresAt, offset, onP
   }
 
   return (
-    <section className="rush-powers" aria-labelledby="power-title">
-      <h3 id="power-title">You answered first! Pick a power-up</h3>
+    <section className={`rush-powers${sheet ? ' sheet' : ''}`} aria-labelledby="power-title">
+      <div className="power-head">
+        <h3 id="power-title">You answered first! Pick a power-up</h3>
+        {sheet && (
+          <button type="button" className="sheet-toggle" aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}>
+            {collapsed ? 'Show' : 'Hide'}
+          </button>
+        )}
+      </div>
       <p className="hint" style={{ margin: 0 }}>
         {secondsLeft === null ? (
           'Play it before the next question starts.'
@@ -88,60 +100,64 @@ function PowerUpPanel({ code, playerId, options, targets, expiresAt, offset, onP
           </strong>
         )}
       </p>
-      <div className="power-options" role="radiogroup" aria-label="Power-ups">
-        {options.filter(isPowerUp).map((id) => (
-          <button
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={power === id}
-            className={`power-card${power === id ? ' selected' : ''}`}
-            disabled={busy}
-            onClick={() => {
-              setPower(id)
-              setTarget('')
-            }}
-          >
-            <strong>
-              <Icon name={POWER_UPS[id].icon} size={24} /> {POWER_UPS[id].label}
-              {POWER_UPS[id].rare && <span className="power-rare">RARE</span>}
-            </strong>
-            <small>{POWER_UPS[id].blurb}</small>
-          </button>
-        ))}
-      </div>
-
-      {def?.needsTarget && (
+      {!collapsed && (
         <>
-          <p style={{ margin: '4px 0', fontWeight: 700 }}>Who gets it?</p>
-          <div className="target-options" role="radiogroup" aria-label="Target player">
-            {targets.map((t) => (
+          <div className="power-options" role="radiogroup" aria-label="Power-ups">
+            {options.filter(isPowerUp).map((id) => (
               <button
-                key={t.id}
+                key={id}
                 type="button"
                 role="radio"
-                aria-checked={target === t.id}
-                className={`target-option${target === t.id ? ' selected' : ''}`}
+                aria-checked={power === id}
+                className={`power-card${power === id ? ' selected' : ''}`}
                 disabled={busy}
-                onClick={() => setTarget(t.id)}
+                onClick={() => {
+                  setPower(id)
+                  setTarget('')
+                }}
               >
-                <Avatar id={t.avatar} size={30} /> {t.name}
+                <strong>
+                  <Icon name={POWER_UPS[id].icon} size={24} /> {POWER_UPS[id].label}
+                  {POWER_UPS[id].rare && <span className="power-rare">RARE</span>}
+                </strong>
+                <small>{POWER_UPS[id].blurb}</small>
               </button>
             ))}
           </div>
+
+          {def?.needsTarget && (
+            <>
+              <p style={{ margin: '4px 0', fontWeight: 700 }}>Who gets it?</p>
+              <div className="target-options" role="radiogroup" aria-label="Target player">
+                {targets.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={target === t.id}
+                    className={`target-option${target === t.id ? ' selected' : ''}`}
+                    disabled={busy}
+                    onClick={() => setTarget(t.id)}
+                  >
+                    <Avatar id={t.avatar} size={30} /> {t.name}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+
+          {error && (
+            <p role="alert" className="feedback bad">
+              {error}
+            </p>
+          )}
+          <div className="actions" style={{ justifyContent: 'center' }}>
+            <button type="button" className="primary" disabled={!ready || busy} onClick={() => void play()}>
+              {busy ? 'Playing…' : def ? (def.needsTarget ? `Use ${def.label}` : `Raise ${def.label}`) : 'Choose a power-up'}
+            </button>
+          </div>
         </>
       )}
-
-      {error && (
-        <p role="alert" className="feedback bad">
-          {error}
-        </p>
-      )}
-      <div className="actions" style={{ justifyContent: 'center' }}>
-        <button type="button" className="primary" disabled={!ready || busy} onClick={() => void play()}>
-          {busy ? 'Playing…' : def ? (def.needsTarget ? `Use ${def.label}` : `Raise ${def.label}`) : 'Choose a power-up'}
-        </button>
-      </div>
     </section>
   )
 }
@@ -163,6 +179,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [now, setNow] = useState(() => Date.now())
+  const smallScreen = useSmallScreen()
   const nextRef = useRef<HTMLButtonElement>(null)
 
   const me = session?.me
@@ -248,6 +265,21 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
 
   const banner = effect ? describeEffect(effect, roundOver ? 'the next question' : 'this question') : null
   const waitingFor = !effect && !offer && session?.powerHolder ? session.powerHolder : null
+  // On a phone the picker is a sheet fixed to the bottom of the screen, so the winner sees it wherever they have scrolled.
+  const panel = offer && !offer.used && (
+    <PowerUpPanel
+      key={`${game.gameId}-${index}-${offer.options.join()}`}
+      code={sessionState.code}
+      playerId={sessionState.playerId}
+      options={offer.options}
+      targets={offer.targets}
+      expiresAt={offer.expiresAt}
+      offset={live.offset}
+      sheet={smallScreen}
+      onPlayed={live.refresh}
+    />
+  )
+  const powerPanel = smallScreen && panel ? createPortal(panel, document.body) : panel
 
   return (
     <section aria-labelledby="round-title" className="card">
@@ -328,7 +360,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
         </div>
       )}
 
-      {started && (
+      {started && !roundOver && (
         <div className={`choices${round.type === 'tf' ? ' tf' : ''}${waitLeft > 0 ? ' held' : ''}`} role="group" aria-label="Answer choices">
           {round.choices.map((c) => (
             <button key={c} type="button" className={`choice${status(c)}`} disabled={!canAnswer} onClick={() => void answer(c)}>
@@ -350,24 +382,20 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
         </p>
       )}
 
+      {/* Once the round is over the choices give way to the result, so the power-up picker comes up the screen. */}
       {roundOver && correct && (
         <div role="status" className="survivor-reveal">
           The answer was <strong>{correct}</strong>
+          {picked && picked !== correct && (
+            <>
+              {' '}
+              · you picked <s>{picked}</s>
+            </>
+          )}
         </div>
       )}
 
-      {offer && !offer.used && (
-        <PowerUpPanel
-          key={`${game.gameId}-${index}-${offer.options.join()}`}
-          code={sessionState.code}
-          playerId={sessionState.playerId}
-          options={offer.options}
-          targets={offer.targets}
-          expiresAt={offer.expiresAt}
-          offset={live.offset}
-          onPlayed={live.refresh}
-        />
-      )}
+      {offer && !offer.used && powerPanel}
 
       {waitingFor && (
         <p role="status" className="hint" style={{ textAlign: 'center', fontWeight: 'bold' }}>
