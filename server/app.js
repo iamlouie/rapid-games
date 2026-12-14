@@ -14,7 +14,7 @@ import { createScrambleRouter, ScrambleStore } from './scramble.js'
 import { createFindNumberRouter, FindNumberStore, LEVELS } from './findnumber.js'
 import { BingoStore } from './bingo.js'
 import { LEVELS as SURVIVOR_LEVELS, MAX_STRIKES as SURVIVOR_MAX_STRIKES, MIN_PLAYERS as SURVIVOR_MIN_PLAYERS, SurvivorStore } from './survivor.js'
-import { LEVELS as SABOTAGE_LEVELS, MIN_PLAYERS as SABOTAGE_MIN_PLAYERS, SUMMIT as SABOTAGE_SUMMIT, SabotageStore } from './sabotage.js'
+import { LEVELS as SABOTAGE_LEVELS, MIN_PLAYERS as SABOTAGE_MIN_PLAYERS, SabotageStore, secondsForRound } from './sabotage.js'
 import { ScoresStore } from './scores.js'
 import { SessionStore } from './sessions.js'
 
@@ -116,11 +116,11 @@ export function createApp({ resolvePreview = defaultResolver, random = Math.rand
       size: (id) => sabotageStore.size(id),
       isValidGuess: (guess) => guess.length <= GUESS_MAX_LENGTH,
       isCorrect: (id, round, guess, { playerId }) => sabotageStore.isCorrect(id, round, guess, playerId),
-      // Frozen players and players whose half time has run out cannot answer, and nobody can once the round is settled.
+      // Frozen players, players whose clock has run out, and slowed players still waiting cannot answer; nobody can once the round is settled.
       canGuess: (id, playerId, round, { elapsedMs }) => sabotageStore.canGuess(id, playerId, round, elapsedMs),
       // Frozen players are not waited for, so a round still ends as soon as everyone able to answer has.
       activeFn: (id, sessionId) => (playerId) => sabotageStore.canPlay(id, playerId, sessionStore.getGameState(sessionId).currentRound),
-      settle: (id, round, correctIds) => sabotageStore.settle(id, round, correctIds),
+      settle: (id, round, correctIds, wrongIds) => sabotageStore.settle(id, round, correctIds, wrongIds),
       isDecided: (id) => sabotageStore.isDecided(id),
       alwaysLive: true,
       live: (id, round, over, { sessionId, playerId }) => {
@@ -128,13 +128,16 @@ export function createApp({ resolvePreview = defaultResolver, random = Math.rand
         const pub = (pid) => sessionStore.publicId(sessionId, pid)
         const nameOf = (pid) => sessionStore.getParticipant(sessionId, pid)?.name
         const offerAt = powerUpRound(sessionId)
-        const offer = offerAt === null ? undefined : sabotageStore.offerFor(id, offerAt)
+        const found = offerAt === null ? undefined : sabotageStore.offerFor(id, offerAt)
+        // A power-up that has been used, or has run out of time, is no longer waiting on anyone.
+        const offer = sabotageStore.isOpen(found) ? found : undefined
         // The incoming sabotage is shown once a round is over; during the next round it is the one in force.
         const played = sabotageStore.effectFor(id, over ? round + 1 : round)
-        // A shield is a secret until someone's sabotage runs into it.
+        // A shield or reflector is a secret until a sabotage runs into it.
         const effect =
-          played && (played.power !== 'shield' || played.by === playerId)
+          played && (!['shield', 'reflect'].includes(played.power) || played.by === playerId)
             ? {
+                round: played.round,
                 power: played.power,
                 by: nameOf(played.by),
                 byId: pub(played.by),
@@ -142,29 +145,44 @@ export function createApp({ resolvePreview = defaultResolver, random = Math.rand
                 targetId: played.target ? pub(played.target) : undefined,
                 blocked: played.blocked,
                 fizzled: played.fizzled,
+                reflected: played.reflected,
               }
             : undefined
         return {
-          summit: SABOTAGE_SUMMIT,
+          summit: sabotageStore.summitOf(id),
+          bonus: sabotageStore.isBonus(id, round),
+          chaos: sabotageStore.chaosOf(id, round),
           players: members.map((p) => ({ id: pub(p.playerId), name: p.name, avatar: p.avatar, steps: sabotageStore.stepsOf(id, p.playerId) })),
           frozen: playerId ? !sabotageStore.canPlay(id, playerId, round) : undefined,
           squeezed: playerId ? sabotageStore.isSqueezed(id, playerId, round) : undefined,
+          slowed: playerId ? sabotageStore.isDelayed(id, playerId, round) : undefined,
+          slowMs: playerId && sabotageStore.isDelayed(id, playerId, round) ? sabotageStore.slowMs(id, round) : undefined,
+          // This player's own clock for the question: shorter for the leader, and halved by Half Time.
+          limitMs: playerId ? sabotageStore.limitMs(id, playerId, round) : undefined,
+          handicapped: playerId ? sabotageStore.isHandicapped(id, playerId) : undefined,
+          stepDelta: playerId && over ? sabotageStore.deltaFor(id, round, playerId) : undefined,
           shield: playerId ? sabotageStore.isShielded(id, playerId) : undefined,
+          reflect: playerId ? sabotageStore.isReflecting(id, playerId) : undefined,
           effect,
-          powerHolder: offer && !offer.used ? nameOf(offer.holder) : undefined,
+          powerHolder: offer ? nameOf(offer.holder) : undefined,
           // Only the round winner sees their options and the players they may target.
           offer:
             playerId && offer?.holder === playerId
               ? {
                   options: offer.options,
                   used: offer.used,
+                  expiresAt: offer.expiresAt ?? undefined,
                   targets: members.filter((p) => p.playerId !== playerId).map((p) => ({ id: pub(p.playerId), name: p.name, avatar: p.avatar })),
                 }
               : undefined,
           correct: over ? sabotageStore.answer(id, round) : undefined,
         }
       },
-      timing: (difficulty) => ({ roundSeconds: SABOTAGE_LEVELS[difficulty].seconds, maxClues: 1 }),
+      timing: (difficulty) => ({
+        roundSeconds: SABOTAGE_LEVELS[difficulty].seconds,
+        maxClues: 1,
+        secondsFor: (round) => secondsForRound(difficulty, round),
+      }),
     },
   }
   const GAME_IDS = Object.keys(sessionGames)
@@ -208,7 +226,12 @@ export function createApp({ resolvePreview = defaultResolver, random = Math.rand
     const adapter = sessionGames[session?.gameId]
     if (!adapter?.settle || !session.gameInstanceId) return
     const { currentRound } = sessionStore.getGameState(sessionId)
-    adapter.settle(session.gameInstanceId, currentRound, sessionStore.correctPlayers(sessionId, currentRound))
+    adapter.settle(
+      session.gameInstanceId,
+      currentRound,
+      sessionStore.correctPlayers(sessionId, currentRound),
+      sessionStore.wrongPlayers(sessionId, currentRound),
+    )
   }
 
   /** The public view of a session, as polled or pushed to clients; null when the session does not exist. */

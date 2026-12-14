@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../../Avatar'
 import { Icon, type IconName } from '../../Icon'
-import { advanceRound, endSession, revealSessionAnswer, startSessionGame, startSessionRound, submitSessionGuess, type SabotageEffect } from '../../sessions'
+import { advanceRound, endSession, revealSessionAnswer, startSessionGame, startSessionRound, submitSessionGuess } from '../../sessions'
 import { useLiveSession, useSharedGame, type LiveSession, type SessionState } from '../../sessionHooks'
-import { DIFFICULTY_CONFIG, POWER_UPS, isPowerUp, playPowerUp, type Difficulty, type PowerUp, type SessionGame } from './api'
+import { DIFFICULTY_CONFIG, CHAOS_TEXT, POWER_UPS, isPowerUp, playPowerUp, type Difficulty, type PowerUp, type SessionGame } from './api'
+import { describeEffect } from './effects'
+import { PowerUpFx } from './PowerUpFx'
+import { RuleChips } from './RuleChips'
 import { Skyline } from './Skyline'
+import { QuestionPrompt } from './QuestionPrompt'
 
 const LEVEL_ICONS: Record<Difficulty, IconName> = { easy: 'wrappedGift', medium: 'bell', hard: 'crown' }
 
@@ -29,45 +33,34 @@ function LevelPicker({ onPick, disabled }: { onPick: (d: Difficulty) => void; di
   )
 }
 
-/** One line for everyone about the sabotage in force; `when` says whether it applies now or to the next question. */
-function describeEffect(effect: SabotageEffect, when: string): { icon: IconName; text: string } {
-  const power: PowerUp = isPowerUp(effect.power) ? effect.power : 'freeze'
-  const icon = POWER_UPS[power].icon
-  const { by } = effect
-  const target = effect.target ?? 'a player'
-  if (power === 'shield') return { icon, text: 'Your shield is up. It blocks the next sabotage against you.' }
-  if (effect.blocked) return { icon: 'shield', text: `${target}'s shield blocked ${by}'s ${POWER_UPS[power].label}!` }
-  if (effect.fizzled) return { icon, text: `${by} went after ${target}, but they had no steps to take!` }
-  switch (power) {
-    case 'freeze':
-      return { icon, text: `${by} froze ${target} for ${when}!` }
-    case 'halfTime':
-      return { icon, text: `${by} cut ${target}'s time in half for ${when}!` }
-    case 'stepBack':
-      return { icon, text: `${by} pushed ${target} back one step!` }
-    case 'steal':
-      return { icon, text: `${by} stole a step from ${target}!` }
-    default:
-      return { icon, text: `${by} swapped places with ${target}!` }
-  }
-}
-
 interface PowerUpPanelProps {
   code: string
   playerId: string
   options: string[]
   targets: Array<{ id: string; name: string; avatar?: string }>
+  /** When the power-up is lost, in server time; absent where the level does not time it. */
+  expiresAt?: number
+  /** Server clock minus local clock, so the countdown matches the server. */
+  offset: number
   onPlayed: () => void
 }
 
 /** The round winner picks one of their power-ups and, if it needs one, a target. */
-function PowerUpPanel({ code, playerId, options, targets, onPlayed }: PowerUpPanelProps) {
+function PowerUpPanel({ code, playerId, options, targets, expiresAt, offset, onPlayed }: PowerUpPanelProps) {
   const [power, setPower] = useState<PowerUp | null>(null)
   const [target, setTarget] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [now, setNow] = useState(() => Date.now())
   const def = power ? POWER_UPS[power] : null
-  const ready = !!def && (!def.needsTarget || !!target)
+  const secondsLeft = expiresAt === undefined ? null : Math.max(0, Math.ceil((expiresAt - (now + offset)) / 1000))
+  const ready = !!def && (!def.needsTarget || !!target) && secondsLeft !== 0
+
+  useEffect(() => {
+    if (expiresAt === undefined) return
+    const timer = setInterval(() => setNow(Date.now()), 250)
+    return () => clearInterval(timer)
+  }, [expiresAt])
 
   const play = async () => {
     if (!power || !ready) return
@@ -87,7 +80,13 @@ function PowerUpPanel({ code, playerId, options, targets, onPlayed }: PowerUpPan
     <section className="rush-powers" aria-labelledby="power-title">
       <h3 id="power-title">You answered first! Pick a power-up</h3>
       <p className="hint" style={{ margin: 0 }}>
-        Play it before the next question starts.
+        {secondsLeft === null ? (
+          'Play it before the next question starts.'
+        ) : (
+          <strong className={secondsLeft <= 3 ? 'rush-urgent' : ''}>
+            <Icon name="stopwatch" size={18} /> {secondsLeft}s left to play it, or it is lost!
+          </strong>
+        )}
       </p>
       <div className="power-options" role="radiogroup" aria-label="Power-ups">
         {options.filter(isPowerUp).map((id) => (
@@ -171,16 +170,25 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
   const started = roundStartedAt !== null
   const frozen = !!session?.frozen
   const squeezed = !!session?.squeezed
-  const roundSeconds = (session?.roundSeconds ?? 20) / (squeezed ? 2 : 1)
-  const timeLeft = started ? Math.max(0, Math.ceil(roundSeconds - (now + live.offset - roundStartedAt) / 1000)) : roundSeconds
+  const slowed = !!session?.slowed
   const roundOver = !!session?.roundOver
+  // My own clock: the question's time, less for the leader and halved by Half Time (the server works that out).
+  const roundSeconds = session?.limitMs !== undefined ? session.limitMs / 1000 : (session?.roundSeconds ?? 20)
+  const handicapped = !!session?.handicapped
+  const stepDelta = session?.stepDelta ?? 0
+  const chaos = session?.chaos
+  const wrongCosts = game.rules.wrongPenalty > 0
+  const elapsedMs = started ? now + live.offset - roundStartedAt : 0
+  const timeLeft = started ? Math.max(0, Math.ceil(roundSeconds - elapsedMs / 1000)) : roundSeconds
+  // A slow start holds the answers back for the first part of the round.
+  const waitLeft = slowed && started && !roundOver ? Math.max(0, Math.ceil(((session?.slowMs ?? 0) - elapsedMs) / 1000)) : 0
   const correct = session?.correct ?? session?.answerRevealed ?? null
   const players = session?.players ?? []
   const summit = session?.summit ?? game.summit
   const effect = session?.effect
   const offer = session?.offer
   const locked = picked !== null || !!me?.answered
-  const canAnswer = !isGameMaster && !frozen && started && !roundOver && !locked && timeLeft > 0 && !busy
+  const canAnswer = !isGameMaster && !frozen && started && !roundOver && !locked && timeLeft > 0 && waitLeft === 0 && !busy
   const decided = players.some((p) => p.steps >= summit)
   const mySteps = players.find((p) => p.id === me?.id)?.steps ?? 0
 
@@ -220,9 +228,16 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
 
   let message = error
   if (!message) {
+    const steps = (n: number) => `${n} step${n === 1 ? '' : 's'}`
     if (frozen && !isGameMaster) message = 'You are frozen this round. Sit this one out!'
-    else if (roundOver && !isGameMaster) message = me?.roundCorrect ? 'Correct! You climb one step.' : 'No step this time.'
-    else if (locked) message = 'Answer locked in. Waiting for the reveal…'
+    else if (waitLeft > 0 && !isGameMaster) message = `Slow start! Your answers unlock in ${waitLeft}s…`
+    else if (roundOver && !isGameMaster) {
+      if (stepDelta > 0) message = `Correct! You climb ${steps(stepDelta)}.`
+      else if (stepDelta < 0) message = `Wrong answer. You lose ${steps(-stepDelta)}.`
+      else if (me?.roundCorrect) message = chaos === 'podium' ? 'Right, but only the first 3 climb this time!' : 'Correct!'
+      else if (me?.answered && wrongCosts) message = 'Wrong answer, but you had no steps to lose.'
+      else message = 'No step this time.'
+    } else if (locked) message = 'Answer locked in. Waiting for the reveal…'
   }
 
   const status = (choice: string) => {
@@ -250,6 +265,21 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
             <Icon name="shield" size={20} /> Shield up
           </span>
         )}
+        {session?.reflect && (
+          <span className="pill">
+            <Icon name="mirror" size={20} /> Mirror up
+          </span>
+        )}
+        {slowed && (
+          <span className="pill danger">
+            <Icon name="snail" size={20} /> Slow start
+          </span>
+        )}
+        {handicapped && (
+          <span className="pill danger">
+            <Icon name="crown" size={20} /> Leader: {game.rules.leaderSeconds}s less
+          </span>
+        )}
         {squeezed && (
           <span className="pill danger">
             <Icon name="hourglass" size={20} /> Half time
@@ -260,12 +290,27 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
         <div className={roundOver ? '' : 'time-bar'} style={{ width: `${started && !roundOver ? (timeLeft / roundSeconds) * 100 : 0}%` }} />
       </div>
 
-      <p className="hint" style={{ textAlign: 'center', margin: '8px 0 0' }}>
-        {round.category}
-      </p>
-      <h2 id="round-title" className="survivor-question">
-        {started || isGameMaster ? round.question : 'Get ready…'}
-      </h2>
+      {round.bonus && (
+        <p role="status" className="rush-twist bonus">
+          <Icon name="star" size={22} /> Bonus question: right answers climb 2 steps!
+        </p>
+      )}
+      {chaos && (
+        <p role="status" className="rush-twist chaos">
+          <Icon name="gameDie" size={22} /> Chaos! {CHAOS_TEXT[chaos].title} {CHAOS_TEXT[chaos].text}
+        </p>
+      )}
+
+      {started || isGameMaster ? (
+        <QuestionPrompt round={round} />
+      ) : (
+        <>
+          <h2 id="round-title" className="survivor-question">
+            Get ready…
+          </h2>
+          <RuleChips rules={game.rules} />
+        </>
+      )}
 
       {banner && (
         <p role="status" className="rush-effect">
@@ -273,7 +318,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
         </p>
       )}
 
-      <p role="status" aria-live="polite" className={`feedback ${message && (roundOver || error || frozen) ? (me?.roundCorrect && !error ? 'good' : 'bad') : ''}`}>
+      <p role="status" aria-live="polite" className={`feedback ${message && (roundOver || error || frozen) ? (stepDelta > 0 && !error ? 'good' : 'bad') : ''}`}>
         {message}
       </p>
 
@@ -284,7 +329,7 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
       )}
 
       {started && (
-        <div className="choices" role="group" aria-label="Answer choices">
+        <div className={`choices${round.type === 'tf' ? ' tf' : ''}${waitLeft > 0 ? ' held' : ''}`} role="group" aria-label="Answer choices">
           {round.choices.map((c) => (
             <button key={c} type="button" className={`choice${status(c)}`} disabled={!canAnswer} onClick={() => void answer(c)}>
               {c}
@@ -312,7 +357,16 @@ function SessionRound({ game, index, isLast, isGameMaster, sessionState, live }:
       )}
 
       {offer && !offer.used && (
-        <PowerUpPanel key={`${game.gameId}-${index}-${offer.options.join()}`} code={sessionState.code} playerId={sessionState.playerId} options={offer.options} targets={offer.targets} onPlayed={live.refresh} />
+        <PowerUpPanel
+          key={`${game.gameId}-${index}-${offer.options.join()}`}
+          code={sessionState.code}
+          playerId={sessionState.playerId}
+          options={offer.options}
+          targets={offer.targets}
+          expiresAt={offer.expiresAt}
+          offset={live.offset}
+          onPlayed={live.refresh}
+        />
       )}
 
       {waitingFor && (
@@ -419,6 +473,7 @@ function SabotageRushSession({ sessionState }: { sessionState: SessionState }) {
 
   return (
     <div className="game">
+      <PowerUpFx ready={!!state} gameId={state?.gameId} effect={state?.effect} players={players} />
       <header>
         <Link to="/" className="back-link">
           ← All games

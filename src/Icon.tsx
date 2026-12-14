@@ -21,6 +21,7 @@ import lion from '@iconify-icons/fluent-emoji-flat/lion'
 import magnifier from '@iconify-icons/fluent-emoji-flat/magnifying-glass-tilted-left'
 import moneyBag from '@iconify-icons/fluent-emoji-flat/money-bag'
 import monkey from '@iconify-icons/fluent-emoji-flat/monkey-face'
+import mirror from '@iconify-icons/fluent-emoji-flat/mirror'
 import mountain from '@iconify-icons/fluent-emoji-flat/snow-capped-mountain'
 import musicalNotes from '@iconify-icons/fluent-emoji-flat/musical-notes'
 import partyPopper from '@iconify-icons/fluent-emoji-flat/party-popper'
@@ -29,6 +30,7 @@ import playButton from '@iconify-icons/fluent-emoji-flat/play-button'
 import santaClaus from '@iconify-icons/fluent-emoji-flat/santa-claus'
 import shuffle from '@iconify-icons/fluent-emoji-flat/shuffle-tracks-button'
 import snowflake from '@iconify-icons/fluent-emoji-flat/snowflake'
+import snail from '@iconify-icons/fluent-emoji-flat/snail'
 import snowman from '@iconify-icons/fluent-emoji-flat/snowman'
 import sparkles from '@iconify-icons/fluent-emoji-flat/sparkles'
 import star from '@iconify-icons/fluent-emoji-flat/star'
@@ -67,6 +69,7 @@ const ICONS = {
   lion,
   magnifier,
   moneyBag,
+  mirror,
   monkey,
   mountain,
   musicalNotes,
@@ -80,6 +83,7 @@ const ICONS = {
   santaClaus,
   shield,
   shuffle,
+  snail,
   snowflake,
   snowman,
   sparkles,

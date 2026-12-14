@@ -90,9 +90,13 @@ export class SessionStore {
     return this.sessions.get(sessionId)?.timing ?? DEFAULT_TIMING
   }
 
-  /** Length in ms of the stage for a clue level; a game may give early clues less time via `stages`. */
+  /**
+   * Length in ms of the stage for a clue level; a game may give early clues less time via `stages`, or give each
+   * round its own length via `secondsFor` (the clock of the round being played).
+   */
   stageMs(sessionId, clue) {
-    const { roundSeconds, stages } = this.timingOf(sessionId)
+    const { roundSeconds, stages, secondsFor } = this.timingOf(sessionId)
+    if (secondsFor) return secondsFor(this.getGameState(sessionId).currentRound) * 1000
     return (stages?.[clue - 1] ?? roundSeconds) * 1000
   }
 
@@ -463,6 +467,12 @@ export class SessionStore {
   correctPlayers(sessionId, round) {
     const results = this.roundResults.get(sessionId)?.get(round)
     return new Set([...(results ?? [])].filter(([, r]) => r.correct).map(([playerId]) => playerId))
+  }
+
+  /** Players who answered the given round and got it wrong; players who never answered are not included. */
+  wrongPlayers(sessionId, round) {
+    const results = this.roundResults.get(sessionId)?.get(round)
+    return new Set([...(results ?? [])].filter(([, r]) => r.done && !r.correct).map(([playerId]) => playerId))
   }
 
   /** Players who have submitted at least one guess this round, including those who still have attempts left. */

@@ -121,6 +121,8 @@ export interface SkylinePlayer {
 }
 
 export interface SabotageEffect {
+  /** The round the sabotage applies to; with the game id it identifies one play. */
+  round: number
   power: string
   by: string
   byId: string
@@ -128,6 +130,8 @@ export interface SabotageEffect {
   targetId?: string
   blocked: boolean
   fizzled: boolean
+  /** The sabotage hit a reflector and went back at the player who sent it. */
+  reflected?: boolean
 }
 
 export interface SessionGameState {
@@ -155,13 +159,25 @@ export interface SessionGameState {
   players?: SkylinePlayer[]
   frozen?: boolean
   squeezed?: boolean
+  /** Sabotage Rush: a slow start holds my answers back for this many ms at the start of the round. */
+  slowed?: boolean
+  slowMs?: number
+  /** My own clock for the question in ms (shorter for the leader), and whether I am being handicapped as the leader. */
+  limitMs?: number
+  handicapped?: boolean
+  /** Bonus question (worth two steps) and the chaos event of this question, if any. */
+  bonus?: boolean
+  chaos?: 'double' | 'blackout' | 'podium'
+  /** How many steps I gained (or lost) when this round closed. */
+  stepDelta?: number
   shield?: boolean
+  reflect?: boolean
   /** The sabotage coming into force this round (or the next one while a round is over). */
   effect?: SabotageEffect
   /** Who won the right to play a power-up, while it can still be played. */
   powerHolder?: string
   /** Only for that player: the power-ups on offer and who can be targeted. */
-  offer?: { options: string[]; used: boolean; targets: Array<{ id: string; name: string; avatar?: string }> }
+  offer?: { options: string[]; used: boolean; expiresAt?: number; targets: Array<{ id: string; name: string; avatar?: string }> }
   /** A ball is rolling and has not landed yet (Bingo). */
   rolling?: boolean
   currentRound?: number
