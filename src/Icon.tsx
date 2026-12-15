@@ -1,11 +1,13 @@
 import { Icon as Iconify } from '@iconify/react'
 import bear from '@iconify-icons/fluent-emoji-flat/bear'
 import bell from '@iconify-icons/fluent-emoji-flat/bell'
+import cat from '@iconify-icons/fluent-emoji-flat/cat-face'
 import checkMark from '@iconify-icons/fluent-emoji-flat/check-mark-button'
 import christmasTree from '@iconify-icons/fluent-emoji-flat/christmas-tree'
 import crossMark from '@iconify-icons/fluent-emoji-flat/cross-mark'
 import crown from '@iconify-icons/fluent-emoji-flat/crown'
 import deer from '@iconify-icons/fluent-emoji-flat/deer'
+import dog from '@iconify-icons/fluent-emoji-flat/dog-face'
 import downArrow from '@iconify-icons/fluent-emoji-flat/down-arrow'
 import fire from '@iconify-icons/fluent-emoji-flat/fire'
 import fox from '@iconify-icons/fluent-emoji-flat/fox'
@@ -24,6 +26,7 @@ import monkey from '@iconify-icons/fluent-emoji-flat/monkey-face'
 import mirror from '@iconify-icons/fluent-emoji-flat/mirror'
 import mountain from '@iconify-icons/fluent-emoji-flat/snow-capped-mountain'
 import musicalNotes from '@iconify-icons/fluent-emoji-flat/musical-notes'
+import octopus from '@iconify-icons/fluent-emoji-flat/octopus'
 import partyPopper from '@iconify-icons/fluent-emoji-flat/party-popper'
 import pauseButton from '@iconify-icons/fluent-emoji-flat/pause-button'
 import playButton from '@iconify-icons/fluent-emoji-flat/play-button'
@@ -50,11 +53,13 @@ import unicorn from '@iconify-icons/fluent-emoji-flat/unicorn'
 const ICONS = {
   bear,
   bell,
+  cat,
   checkMark,
   christmasTree,
   crossMark,
   crown,
   deer,
+  dog,
   downArrow,
   fire,
   fox,
@@ -73,6 +78,7 @@ const ICONS = {
   monkey,
   mountain,
   musicalNotes,
+  octopus,
   owl,
   panda,
   partyPopper,

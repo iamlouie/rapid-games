@@ -15,7 +15,7 @@ function Leaderboard() {
   }, [])
 
   return (
-    <section aria-labelledby="lb-title" className="card">
+    <section aria-labelledby="lb-title" className="plain-page">
       <h2 id="lb-title">
         <Icon name="trophy" size={32} /> Leaderboard
       </h2>

@@ -39,7 +39,7 @@ function JoinSession() {
   }
 
   return (
-    <section aria-labelledby="join-title" className="card">
+    <section aria-labelledby="join-title" className="plain-page">
       <div style={{ textAlign: 'center', marginBottom: '16px' }}>
         <Icon name="handRaised" size={56} />
       </div>

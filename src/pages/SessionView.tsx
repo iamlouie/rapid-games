@@ -35,7 +35,22 @@ function SessionView() {
   const [changingDifficulty, setChangingDifficulty] = useState(false)
   const [selectedDifficulty, setSelectedDifficulty] = useState(playerState?.difficulty || 'easy')
 
+  const [copied, setCopied] = useState(false)
+
   const isGameMaster = playerState?.name === 'Game Master'
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 1500)
+    return () => clearTimeout(timer)
+  }, [copied])
+
+  const handleCopyCode = () => {
+    navigator.clipboard
+      ?.writeText(code ?? '')
+      .then(() => setCopied(true))
+      .catch(() => undefined)
+  }
 
   const handleSelectDifficulty = (newDifficulty: string) => {
     setSelectedDifficulty(newDifficulty)
@@ -131,63 +146,62 @@ function SessionView() {
   return (
     <div className="session">
       <header className="session-header">
-        <div>
-          <h1>
-            <Icon name={game.icon} size={32} /> {game.title}
-          </h1>
-          <p className="session-code">Code: {code}</p>
-          {isGameMaster && !changingDifficulty && (
-            <p className="session-meta">
-              Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
-              <button
-                type="button"
-                onClick={() => setChangingDifficulty(true)}
-                style={{ marginLeft: '12px', padding: '4px 10px', fontSize: '0.9rem', borderWidth: '2px', boxShadow: 'none' }}
-              >
-                Change
+        <div className="session-heading">
+          <span className="session-icon">
+            <Icon name={game.icon} size={40} />
+          </span>
+          <div className="session-info">
+            <h1>{game.title}</h1>
+            <div className="session-chips">
+              <button type="button" className="chip chip-code" onClick={handleCopyCode} title="Copy session code">
+                <span className="chip-label">Code</span>
+                <span className="chip-value">{code}</span>
+                <span className="chip-action">{copied ? 'Copied!' : 'Copy'}</span>
               </button>
-            </p>
-          )}
-          {!isGameMaster && (
-            <p className="session-meta">
-              Difficulty: <strong>{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
-            </p>
-          )}
-          <p className="session-meta">
-            {isGameMaster ? (
-              <span>
-                <Icon name="crown" size={16} /> You are the Game Master
+              <span className="chip">
+                <span className="chip-label">Difficulty</span>
+                <strong className="chip-value">{playerState?.difficulty?.toUpperCase() || 'N/A'}</strong>
+                {isGameMaster && !changingDifficulty && (
+                  <button type="button" className="chip-link" onClick={() => setChangingDifficulty(true)}>
+                    Change
+                  </button>
+                )}
               </span>
-            ) : (
-              <span>Waiting for Game Master to start…</span>
-            )}
-          </p>
+            </div>
+            <p className="session-meta">
+              {isGameMaster ? (
+                <>
+                  <Icon name="crown" size={18} /> You are the Game Master
+                </>
+              ) : (
+                'Waiting for Game Master to start…'
+              )}
+            </p>
+          </div>
         </div>
         {!changingDifficulty && isGameMaster && (
-          <button type="button" onClick={() => setChangingDifficulty(true)} title="Start the game">
-            Start Game
+          <button type="button" className="primary start-btn" onClick={() => setChangingDifficulty(true)} title="Start the game">
+            <Icon name="playButton" size={22} /> Start Game
           </button>
         )}
-        {!isGameMaster && <span className="waiting-badge">Waiting…</span>}
+        {!isGameMaster && (
+          <span className="waiting-badge" role="status">
+            <Icon name="hourglass" size={18} /> Waiting…
+          </span>
+        )}
       </header>
 
       {isGameMaster && changingDifficulty && (
         <section className="card">
-          <h2 style={{ marginBottom: '16px' }}>Select Difficulty</h2>
+          <h2>Select Difficulty</h2>
           <div className="levels">
             {(Object.keys(DIFFICULTY_CONFIG) as Difficulty[]).map((d) => (
               <button
                 key={d}
                 type="button"
-                className={`level ${d}`}
+                className={`level ${d}${selectedDifficulty === d ? ' selected' : ''}`}
+                aria-pressed={selectedDifficulty === d}
                 onClick={() => handleSelectDifficulty(d)}
-                style={{
-                  cursor: 'pointer',
-                  opacity: selectedDifficulty === d ? 1 : 0.6,
-                  transform: selectedDifficulty === d ? 'scale(1.02)' : 'scale(1)',
-                  boxShadow: selectedDifficulty === d ? '0 0 0 3px rgba(76, 175, 80, 0.5)' : 'none',
-                  transition: 'all 0.2s ease',
-                }}
               >
                 <span className="level-icon">
                   <Icon name={d === 'easy' ? 'wrappedGift' : d === 'medium' ? 'bell' : 'crown'} size={48} />
@@ -199,35 +213,11 @@ function SessionView() {
               </button>
             ))}
           </div>
-          <div style={{ marginTop: '20px', display: 'flex', gap: '12px', justifyContent: 'center' }}>
-            <button
-              type="button"
-              onClick={handleConfirmDifficulty}
-              disabled={starting}
-              style={{
-                padding: '10px 20px',
-                background: '#2e7d32',
-                color: 'white',
-                border: 'none',
-                borderRadius: '6px',
-                cursor: starting ? 'wait' : 'pointer',
-                fontWeight: 'bold',
-              }}
-            >
-              {starting ? 'Loading songs…' : 'Start Game'}
+          <div className="picker-actions">
+            <button type="button" className="primary" onClick={handleConfirmDifficulty} disabled={starting}>
+              {starting ? 'Loading…' : 'Start Game'}
             </button>
-            <button
-              type="button"
-              onClick={() => setChangingDifficulty(false)}
-              style={{
-                padding: '10px 20px',
-                background: '#e0e0e0',
-                color: '#333',
-                border: 'none',
-                borderRadius: '6px',
-                cursor: 'pointer',
-              }}
-            >
+            <button type="button" onClick={() => setChangingDifficulty(false)} disabled={starting}>
               Cancel
             </button>
           </div>
@@ -236,9 +226,14 @@ function SessionView() {
 
       {isGameMaster && (
         <section className="card">
-          <h2>
-            <Icon name="handRaised" size={28} /> Participants ({participants.length})
-          </h2>
+          <div className="participants-head">
+            <h2>
+              <Icon name="handRaised" size={28} /> Participants
+            </h2>
+            <span className="pill" aria-label={`${participants.length} participants`}>
+              {participants.length}
+            </span>
+          </div>
           {loading && <p role="status">Loading participants…</p>}
           {error && (
             <p role="alert" className="feedback bad">
@@ -246,29 +241,25 @@ function SessionView() {
             </p>
           )}
           {!loading && participants.length > 0 && (
-            <ol style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <ol className="participant-list">
               {participants.map((p) => (
-                <li
-                  key={p.playerId}
-                  style={{
-                    padding: '12px 16px',
-                    background: '#f5f5f5',
-                    borderRadius: '8px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '12px',
-                  }}
-                >
-                  <Avatar id={p.avatar} size={32} />
-                  <span>
-                    <strong>{p.name}</strong>
-                    {p.name === playerState?.name && <span style={{ marginLeft: '8px', fontSize: '0.8rem', color: '#666' }}>(you)</span>}
-                  </span>
+                <li key={p.playerId} className="participant">
+                  <Avatar id={p.avatar} size={40} />
+                  <span className="participant-name">{p.name}</span>
+                  {p.name === playerState?.name && <span className="participant-you">you</span>}
                 </li>
               ))}
             </ol>
           )}
-          {!loading && participants.length === 0 && <p>Waiting for participants to join…</p>}
+          {!loading && !error && participants.length === 0 && (
+            <div className="empty-state">
+              <Icon name="hourglass" size={40} />
+              <p>Waiting for participants to join…</p>
+              <p className="hint">
+                Share the code <strong>{code}</strong> so players can join.
+              </p>
+            </div>
+          )}
         </section>
       )}
     </div>

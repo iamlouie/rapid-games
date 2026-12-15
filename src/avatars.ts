@@ -14,4 +14,7 @@ export const AVATARS: Array<{ id: string; icon: IconName; label: string; color: 
   { id: 'bear', icon: 'bear', label: 'Bear', color: '#bcaaa4' },
   { id: 'unicorn', icon: 'unicorn', label: 'Unicorn', color: '#e1bee7' },
   { id: 'monkey', icon: 'monkey', label: 'Monkey', color: '#ffccbc' },
+  { id: 'cat', icon: 'cat', label: 'Cat', color: '#fff59d' },
+  { id: 'dog', icon: 'dog', label: 'Dog', color: '#d7ccc8' },
+  { id: 'octopus', icon: 'octopus', label: 'Octopus', color: '#f48fb1' },
 ]

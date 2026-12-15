@@ -50,7 +50,7 @@ function CreateSession() {
 
   if (step === 'game' && selectedGame) {
     return (
-      <section aria-labelledby="create-title" className="card">
+      <section aria-labelledby="create-title" className="plain-page">
         <h2 id="create-title">
           <Icon name="partyPopper" size={32} /> Creating session…
         </h2>
@@ -63,7 +63,7 @@ function CreateSession() {
 
   if (step === 'game') {
     return (
-      <section aria-labelledby="create-title" className="card">
+      <section aria-labelledby="create-title" className="plain-page">
         <h2 id="create-title">
           <Icon name="partyPopper" size={32} /> Create Game Session
         </h2>
@@ -71,28 +71,13 @@ function CreateSession() {
         <p role="alert" className="feedback bad">
           {copied}
         </p>
-        <div style={{ display: 'grid', gap: '12px', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 18rem), 1fr))' }}>
+        <div className="game-select-grid">
           {GAMES.map((game) => (
-            <button
-              key={game.id}
-              type="button"
-              className="game-select"
-              onClick={() => handleGameSelect(game.id)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '12px 16px',
-                border: '2px solid #9db8f0',
-                borderRadius: '8px',
-                background: '#fff',
-                cursor: 'pointer',
-              }}
-            >
-              <Icon name={game.icon} size={32} />
-              <div style={{ textAlign: 'left' }}>
+            <button key={game.id} type="button" className="game-select" onClick={() => handleGameSelect(game.id)}>
+              <Icon name={game.icon} size={36} />
+              <div className="game-select-text">
                 <strong>{game.title}</strong>
-                <p style={{ margin: 0, fontSize: '0.9rem', color: '#666' }}>{game.description}</p>
+                <p>{game.description}</p>
               </div>
             </button>
           ))}
@@ -116,7 +101,7 @@ function CreateSession() {
     }
 
     return (
-      <section aria-labelledby="created-title" className="card">
+      <section aria-labelledby="created-title" className="plain-page">
         <div style={{ textAlign: 'center', marginBottom: '16px' }}>
           <Icon name="glowingStar" size={56} />
         </div>
@@ -141,7 +126,7 @@ function CreateSession() {
             Start Playing
           </button>
         </div>
-        <p role="status" aria-live="polite" style={{ textAlign: 'center', minHeight: '1.5em', margin: '12px 0 0', color: '#14602a', fontWeight: 700 }}>
+        <p role="status" aria-live="polite" className="copy-status">
           {copied}
         </p>
       </section>

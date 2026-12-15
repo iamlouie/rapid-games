@@ -17,16 +17,13 @@ function Home() {
 
         <nav className="header-nav">
           <Link to="/leaderboard" className="nav-link gold">
-            <Icon name="trophy" size={20} />
-            <span>Leaderboard</span>
+            Leaderboard
           </Link>
           <Link to="/create-session" className="nav-link green">
-            <Icon name="partyPopper" size={20} />
-            <span>Create Session</span>
+            Create Session
           </Link>
           <Link to="/join-session" className="nav-link blue">
-            <Icon name="handRaised" size={20} />
-            <span>Join Session</span>
+            Join Session
           </Link>
         </nav>
       </header>
